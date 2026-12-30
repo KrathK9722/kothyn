@@ -2,7 +2,7 @@
 
 **Este editor usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações.** O LibreSprite é software livre sob a licença GNU GPL versão 2, criado a partir do Aseprite de David Capello (2001 a 2016) e mantido pelos [colaboradores do LibreSprite](fonte/CONTRIBUTORS.md) (2016 a 2026). O Kothyn não é um projeto oficial do LibreSprite nem do Aseprite.
 
-Esta pasta tem o código completo do editor que vem no Kothyn alpha 38, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
+Esta pasta tem o código completo do editor que vem no Kothyn alpha 39, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
 
 ## O que é de quem
 
@@ -10,10 +10,10 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 38, sob a me
 | --- | --- |
 | `fonte/` | Código do LibreSprite 1.3, com as modificações |
 | `mudancas-no-libresprite.diff` | Tudo o que foi modificado no LibreSprite, linha por linha |
-| `dados/` | Pele, menus, fontes e textos do LibreSprite, com outras cores e tradução completada (`pele.py` e `traduz.py`) |
+| `dados/` | Menus e textos do LibreSprite, com a tradução completada (`traduz.py`), e a pele clássica dele, de Ilija Melentijevic e David Capello, com outras cores (`pele.py`) |
 | `ger/` e `gen/` | Cabeçalhos gerados dos arquivos do LibreSprite, e o gerador |
 | `ponte.cpp` | Escrito para o Kothyn: liga a tela de toque ao LibreSprite |
-| `casca/` | Escrito para o Kothyn: a tela de toque. A fonte Atkinson Hyperlegible é do Braille Institute |
+| `casca/` | Escrito para o Kothyn: a tela de toque. `pele.png` e as peças de `pele.js` são da pele clássica do LibreSprite; a fonte sai de `ase1.pcx`, também dele, com acentos novos (`fonte_pixel.py`) |
 | `terceiros/` | pixman, libwebp, giflib e tinyxml2, cada uma com a própria licença |
 
 ## Arquivos do LibreSprite modificados

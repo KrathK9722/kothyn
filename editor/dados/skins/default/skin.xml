@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<skin name="Neutral Dark"
-      author="BlackRaven#7273(Discord)"
-      url="">
+<!-- Aseprite    | Copyright (C) 2001-2016  David Capello -->
+<!-- LibreSprite | Copyright (C) 2021       LibreSprite contributors -->
+<skin name="Default"
+      author="Ilija Melentijevic &amp; David Capello"
+      url="http://ilkke.blogspot.com/">
 
   <dimensions>
     <dim id="scrollbar_size" value="12" />
@@ -22,88 +24,88 @@
 
   <colors>
     <color id="text" value="#E8EEF1" />
-    <color id="disabled" value="#7A868E" />
+    <color id="disabled" value="#6B7780" />
     <color id="face" value="#2C3136" />
-    <color id="hot_face" value="#4A5259" />
+    <color id="hot_face" value="#414A51" />
     <color id="selected" value="#BFE3F2" />
-    <color id="separator_label" value="#e8eef1" />
-    <color id="background" value="#23272B" />
-    <color id="desktop" value="#23272B" />
+    <color id="separator_label" value="#7FA9BD" />
+    <color id="background" value="#2C3136" />
+    <color id="desktop" value="#34454F" />
     <color id="textbox_text" value="#E8EEF1" />
     <color id="textbox_face" value="#1D2125" />
-    <color id="entry_suffix" value="#7a868e" />
+    <color id="entry_suffix" value="#6B7780" />
     <color id="link_text" value="#BFE3F2" />
-    <color id="link_hover" value="#E8EEF1" />
+    <color id="link_hover" value="#FFFFFF" />
     <color id="button_normal_text" value="#E8EEF1" />
-    <color id="button_normal_face" value="#373d43" />
-    <color id="button_hot_text" value="#E8EEF1" />
-    <color id="button_hot_face" value="#4a5259" />
-    <color id="button_selected_text" value="#BFE3F2" />
-    <color id="button_selected_face" value="#16303C" />
-    <color id="check_hot_face" value="#2f3439" />
-    <color id="check_focus_face" value="#373d43" />
-    <color id="radio_hot_face" value="#2f3439" />
-    <color id="radio_focus_face" value="#373d43" />
+    <color id="button_normal_face" value="#414A51" />
+    <color id="button_hot_text" value="#FFFFFF" />
+    <color id="button_hot_face" value="#56636C" />
+    <color id="button_selected_text" value="#FFFFFF" />
+    <color id="button_selected_face" value="#34454F" />
+    <color id="check_hot_face" value="#414A51" />
+    <color id="check_focus_face" value="#414A51" />
+    <color id="radio_hot_face" value="#414A51" />
+    <color id="radio_focus_face" value="#414A51" />
     <color id="menuitem_normal_text" value="#E8EEF1" />
     <color id="menuitem_normal_face" value="#2C3136" />
-    <color id="menuitem_hot_text" value="#E8EEF1" />
-    <color id="menuitem_hot_face" value="#252a2e" />
-    <color id="menuitem_highlight_text" value="#BFE3F2" />
-    <color id="menuitem_highlight_face" value="#16303C" />
+    <color id="menuitem_hot_text" value="#FFFFFF" />
+    <color id="menuitem_hot_face" value="#414A51" />
+    <color id="menuitem_highlight_text" value="#FFFFFF" />
+    <color id="menuitem_highlight_face" value="#486270" />
     <color id="window_face" value="#2C3136" />
-    <color id="window_titlebar_text" value="#e8eef1" />
-    <color id="window_titlebar_face" value="#23272B" />
+    <color id="window_titlebar_text" value="#FFFFFF" />
+    <color id="window_titlebar_face" value="#34454F" />
     <color id="editor_face" value="#1D2125" />
-    <color id="editor_sprite_border" value="#15191C" />
-    <color id="editor_sprite_bottom_border" value="#15191C" />
+    <color id="editor_sprite_border" value="#000000" />
+    <color id="editor_sprite_bottom_border" value="#0E1113" />
     <color id="editor_layer_edges" value="#0000ff" />
-    <color id="listitem_normal_text" value="#a9b4bb" />
-    <color id="listitem_normal_face" value="#23272B" />
-    <color id="listitem_selected_text" value="#BFE3F2" />
-    <color id="listitem_selected_face" value="#16303C" />
+    <color id="listitem_normal_text" value="#E8EEF1" />
+    <color id="listitem_normal_face" value="#1D2125" />
+    <color id="listitem_selected_text" value="#FFFFFF" />
+    <color id="listitem_selected_face" value="#486270" />
     <color id="slider_empty_text" value="#E8EEF1" />
-    <color id="slider_empty_face" value="#373D43" />
-    <color id="slider_full_text" value="#10222B" />
-    <color id="slider_full_face" value="#7FA9BD" />
+    <color id="slider_empty_face" value="#23272B" />
+    <color id="slider_full_text" value="#FFFFFF" />
+    <color id="slider_full_face" value="#5F8293" />
     <color id="tab_normal_text" value="#A9B4BB" />
-    <color id="tab_normal_face" value="#373d43" />
-    <color id="tab_active_text" value="#BFE3F2" />
-    <color id="tab_active_face" value="#1d2125" />
-    <color id="splitter_normal_face" value="#1d2125" />
-    <color id="scrollbar_bg_face" value="#1d2125" />
-    <color id="scrollbar_thumb_face" value="#373d43" />
-    <color id="popup_window_border" value="#4A5259" />
+    <color id="tab_normal_face" value="#414A51" />
+    <color id="tab_active_text" value="#FFFFFF" />
+    <color id="tab_active_face" value="#34454F" />
+    <color id="splitter_normal_face" value="#34454F" />
+    <color id="scrollbar_bg_face" value="#0E1113" />
+    <color id="scrollbar_thumb_face" value="#5F8293" />
+    <color id="popup_window_border" value="#0E1113" />
     <color id="tooltip_text" value="#16303C" />
     <color id="tooltip_face" value="#BFE3F2" />
-    <color id="filelist_even_row_text" value="#a9b4bb" />
-    <color id="filelist_even_row_face" value="#2c3136" />
-    <color id="filelist_odd_row_text" value="#a9b4bb" />
-    <color id="filelist_odd_row_face" value="#2c3136" />
-    <color id="filelist_selected_row_text" value="#e8eef1" />
-    <color id="filelist_selected_row_face" value="#16303C" />
-    <color id="filelist_disabled_row_text" value="#ffc8c8" />
-    <color id="workspace" value="#1D2125" />
-    <color id="workspace_text" value="#a9b4bb" />
-    <color id="workspace_link" value="#a9b4bb" />
-    <color id="workspace_link_hover" value="#e8eef1" />
-    <color id="timeline_normal" value="#2C3136" />
+    <color id="filelist_even_row_text" value="#E8EEF1" />
+    <color id="filelist_even_row_face" value="#1D2125" />
+    <color id="filelist_odd_row_text" value="#E8EEF1" />
+    <color id="filelist_odd_row_face" value="#23272B" />
+    <color id="filelist_selected_row_text" value="#FFFFFF" />
+    <color id="filelist_selected_row_face" value="#486270" />
+    <color id="filelist_disabled_row_text" value="#6B7780" />
+    <color id="workspace" value="#34454F" />
+    <color id="workspace_text" value="#E8EEF1" />
+    <color id="workspace_link" value="#BFE3F2" />
+    <color id="workspace_link_hover" value="#FFFFFF" />
+    <color id="timeline_normal" value="#414A51" />
     <color id="timeline_normal_text" value="#E8EEF1" />
-    <color id="timeline_hover" value="#373D43" />
+    <color id="timeline_hover" value="#4A5259" />
     <color id="timeline_hover_text" value="#E8EEF1" />
-    <color id="timeline_active" value="#7FA9BD" />
-    <color id="timeline_active_text" value="#10222B" />
-    <color id="timeline_active_hover" value="#BFE3F2" />
-    <color id="timeline_active_hover_text" value="#10222B" />
-    <color id="timeline_clicked" value="#BFE3F2" />
-    <color id="timeline_clicked_text" value="#10222B" />
-    <color id="timeline_padding" value="#23272B" />
+    <color id="timeline_active" value="#34454F" />
+    <color id="timeline_active_text" value="#FFFFFF" />
+    <color id="timeline_active_hover" value="#486270" />
+    <color id="timeline_active_hover_text" value="#FFFFFF" />
+    <color id="timeline_clicked" value="#5F8293" />
+    <color id="timeline_clicked_text" value="#FFFFFF" />
+    <color id="timeline_padding" value="#34454F" />
     <color id="status_bar_text" value="#A9B4BB" />
-    <color id="status_bar_face" value="#23272B" />
-    <color id="flag_normal" value="#3e444b" />
+    <color id="status_bar_face" value="#34454F" />
+    <color id="flag_normal" value="#2C3136" />
     <color id="flag_active" value="#F2B59B" />
-    <color id="flag_clicked" value="#1d2125" />
-    <color id="select_box_ruler" value="#0000ff" />
-    <color id="select_box_grid" value="#64c864" />
+    <color id="flag_clicked" value="#34454F" />
+    <color id="select_box_ruler" value="#7FA9BD" />
+    <color id="select_box_grid" value="#64C864" />
   </colors>
 
   <cursors>
@@ -191,8 +193,8 @@
     <part id="sunken_focused"                   x="0" y="48" w1="4" w2="4" w3="4" h1="4" h2="4" h3="4" />
     <part id="sunken2_normal"                   x="0" y="64" w1="5" w2="6" w3="5" h1="5" h2="6" h3="5" />
     <part id="sunken2_focused"                  x="0" y="80" w1="5" w2="6" w3="5" h1="5" h2="6" h3="5" />
-    <part id="sunken_mini_normal"               x="16" y="64" w1="4" w2="4" w3="4" h1="3" h2="6" h3="3" />
-    <part id="sunken_mini_focused"              x="16" y="80" w1="4" w2="4" w3="4" h1="3" h2="6" h3="3" />
+    <part id="sunken_mini_normal"               x="16" y="64" w1="4" w2="4" w3="4" h1="4" h2="4" h3="4" />
+    <part id="sunken_mini_focused"              x="16" y="80" w1="4" w2="4" w3="4" h1="4" h2="4" h3="4" />
     <part id="window"                           x="0" y="0" w1="3" w2="7" w3="3" h1="15" h2="4" h3="5" />
     <part id="menu"                             x="0" y="96" w1="3" w2="10" w3="3" h1="3" h2="9" h3="4" />
     <part id="window_close_button_normal"       x="16" y="0" w="9" h="11" />
@@ -211,10 +213,10 @@
     <part id="slider_empty"                     x="16" y="144" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
     <part id="slider_full_focused"              x="0" y="160" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
     <part id="slider_empty_focused"             x="16" y="160" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
-    <part id="mini_slider_full"                 x="32" y="144" w1="5" w2="6" w3="5" h1="2" h2="5" h3="6" />
-    <part id="mini_slider_empty"                x="48" y="144" w1="5" w2="6" w3="5" h1="2" h2="5" h3="6" />
-    <part id="mini_slider_full_focused"         x="32" y="160" w1="5" w2="6" w3="5" h1="2" h2="5" h3="6" />
-    <part id="mini_slider_empty_focused"        x="48" y="160" w1="5" w2="6" w3="5" h1="2" h2="5" h3="6" />
+    <part id="mini_slider_full"                 x="32" y="144" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
+    <part id="mini_slider_empty"                x="48" y="144" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
+    <part id="mini_slider_full_focused"         x="32" y="160" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
+    <part id="mini_slider_empty_focused"        x="48" y="160" w1="5" w2="6" w3="5" h1="5" h2="5" h3="6" />
     <part id="mini_slider_thumb"                x="32" y="176" w="5" h="4" />
     <part id="mini_slider_thumb_focused"        x="48" y="176" w="5" h="4" />
     <part id="separator_horz"                   x="32" y="80" w="9" h="5" />

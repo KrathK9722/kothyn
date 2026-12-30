@@ -1,15 +1,12 @@
 {
- "codigo": 38,
- "nome": "alpha 38",
- "apk": "apk/Kothyn-38.apk",
- "tamanho": 3575854,
- "sha256": "266b2174337d5709abc27c2b40f3e4c79a632def7d773f6382c2eda4bbff6d30",
+ "codigo": 39,
+ "nome": "alpha 39",
+ "apk": "apk/Kothyn-39.apk",
+ "tamanho": 3313896,
+ "sha256": "112fd6cbab8041088cf92b045b68dab68e50d97d3781ad0f782329267c9c99e8",
  "novidades": [
-  "Korite: aba própria do editor de sprites, com recentes e vários desenhos abertos",
-  "Botões do começo do editor voltaram a responder ao toque",
-  "Camadas e quadros em painel de toque, com miniaturas",
-  "Mudar o lugar e o tamanho de cada painel",
-  "Tudo do editor cabe na tela, em pé e deitado",
-  "Cursor de precisão para desenhar pixel a pixel"
+  "Korite com o visual clássico do Aseprite nas cores do Kothyn: botões com relevo, ícones e letra em pixel",
+  "Janelas, filtros e a tela inicial do Korite no mesmo estilo",
+  "Posição e tamanho de tudo iguais aos da versão anterior"
  ]
 }
