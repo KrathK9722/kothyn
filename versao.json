@@ -1,0 +1,14 @@
+{
+ "codigo": 36,
+ "nome": "alpha 36",
+ "apk": "apk/Kothyn-36.apk",
+ "tamanho": 614071,
+ "sha256": "4d550ae724f4d0abc921400e9219e359b840891b240a0d338b495e688e6887e9",
+ "novidades": [
+  "Leituras, cópias e sincronizações continuam em segundo plano, com o andamento nas notificações",
+  "Celular deitado, tablet e controle de videogame",
+  "Corrigir senhas, caminhos e nomes direto no Checkup, com editor de texto",
+  "Aviso quando a economia de bateria liga",
+  "Backup dos ajustes no Drive"
+ ]
+}
