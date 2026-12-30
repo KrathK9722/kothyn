@@ -1,0 +1,1064 @@
+diff --git a/src/app/commands/cmd_export_sprite_sheet.cpp b/src/app/commands/cmd_export_sprite_sheet.cpp
+index ec9148c..ed8327f 100644
+--- a/src/app/commands/cmd_export_sprite_sheet.cpp
++++ b/src/app/commands/cmd_export_sprite_sheet.cpp
+@@ -1047,7 +1047,7 @@ void ExportSpriteSheetCommand::onExecute(Context* context)
+ 
+   StatusBar* statusbar = StatusBar::instance();
+   if (statusbar)
+-    statusbar->showTip(1000, "Sprite Sheet Generated");
++    statusbar->showTip(1000, "Folha de sprites pronta");
+ 
+   // Copy background and grid preferences
+   {
+diff --git a/src/app/commands/cmd_new_frame.cpp b/src/app/commands/cmd_new_frame.cpp
+index bf98279..157ffc1 100644
+--- a/src/app/commands/cmd_new_frame.cpp
++++ b/src/app/commands/cmd_new_frame.cpp
+@@ -180,7 +180,7 @@ void NewFrameCommand::onExecute(Context* context)
+   update_screen_for_document(document);
+ 
+   StatusBar::instance()
+-    ->showTip(1000, "New frame %d/%d",
++    ->showTip(1000, "Quadro novo: %d de %d",
+               (int)context->activeSite().frame()+1,
+               (int)sprite->totalFrames());
+ 
+diff --git a/src/app/commands/cmd_new_layer.cpp b/src/app/commands/cmd_new_layer.cpp
+index 57acd52..cb3fc9b 100644
+--- a/src/app/commands/cmd_new_layer.cpp
++++ b/src/app/commands/cmd_new_layer.cpp
+@@ -119,7 +119,7 @@ void NewLayerCommand::onExecute(Context* context)
+   update_screen_for_document(document);
+ 
+   StatusBar::instance()->invalidate();
+-  StatusBar::instance()->showTip(1000, "Layer `%s' created", name.c_str());
++  StatusBar::instance()->showTip(1000, "Camada %s criada", name.c_str());
+ 
+   App::instance()->mainWindow()->popTimeline();
+ }
+@@ -127,7 +127,7 @@ void NewLayerCommand::onExecute(Context* context)
+ static std::string get_unique_layer_name(Sprite* sprite)
+ {
+   char buf[1024];
+-  std::snprintf(buf, sizeof(buf), "Layer %d", get_max_layer_num(sprite->folder())+1);
++  std::snprintf(buf, sizeof(buf), "Camada %d", get_max_layer_num(sprite->folder())+1);
+   return buf;
+ }
+ 
+diff --git a/src/app/commands/cmd_new_layer_set.cpp b/src/app/commands/cmd_new_layer_set.cpp
+index c5472f9..810b682 100644
+--- a/src/app/commands/cmd_new_layer_set.cpp
++++ b/src/app/commands/cmd_new_layer_set.cpp
+@@ -76,7 +76,7 @@ void NewLayerSetCommand::onExecute(Context* context)
+   update_screen_for_document(document);
+ 
+   StatusBar::instance()->invalidate();
+-  StatusBar::instance()->showTip(1000, "Layer `%s' created", name.c_str());
++  StatusBar::instance()->showTip(1000, "Camada %s criada", name.c_str());
+ }
+ 
+ Command* CommandFactory::createNewLayerSetCommand()
+diff --git a/src/app/commands/cmd_remove_layer.cpp b/src/app/commands/cmd_remove_layer.cpp
+index 6fee800..59335f9 100644
+--- a/src/app/commands/cmd_remove_layer.cpp
++++ b/src/app/commands/cmd_remove_layer.cpp
+@@ -76,7 +76,7 @@ void RemoveLayerCommand::onExecute(Context* context)
+           ui::Alert::show("Warning"
+                            "<<One or more of the selected layers are hidden."
+                            "<<Do you really want to delete them?"
+-                           "||&Yes||&No") != 1)
++                           "||&Sim||&Não") != 1)
+         return;
+ 
+       Transaction transaction(writer.context(), "Remove Layer");
+@@ -94,9 +94,9 @@ void RemoveLayerCommand::onExecute(Context* context)
+ 
+       if (!layer->isVisible() &&
+           ui::Alert::show("Warning"
+-                           "<<The layer \"%s\" is hidden."
++                           "<<A camada %s está escondida."
+                            "<<Do you really want to delete it?"
+-                           "||&Yes||&No", layer->name().c_str()) != 1)
++                           "||&Sim||&Não", layer->name().c_str()) != 1)
+         return;
+ 
+       layer_name = layer->name();
+@@ -111,9 +111,9 @@ void RemoveLayerCommand::onExecute(Context* context)
+ 
+   StatusBar::instance()->invalidate();
+   if (!layer_name.empty())
+-    StatusBar::instance()->showTip(1000, "Layer `%s' removed", layer_name.c_str());
++    StatusBar::instance()->showTip(1000, "Camada %s removida", layer_name.c_str());
+   else
+-    StatusBar::instance()->showTip(1000, "Layers removed");
++    StatusBar::instance()->showTip(1000, "Camadas removidas");
+ }
+ 
+ Command* CommandFactory::createRemoveLayerCommand()
+diff --git a/src/app/commands/cmd_save_file.cpp b/src/app/commands/cmd_save_file.cpp
+index 71a0fce..5dc123e 100644
+--- a/src/app/commands/cmd_save_file.cpp
++++ b/src/app/commands/cmd_save_file.cpp
+@@ -345,8 +345,10 @@ void SaveFileCopyAsCommand::onExecute(Context* context)
+     docPref.saveCopy.filename(document->filename());
+     docPref.saveCopy.resizeScale(delegate.getResizeScale());
+ 
++#ifndef __EMSCRIPTEN__
+     if (auto shareCommand = app::CommandsModule::instance()->getCommandByName(CommandId::Share))
+ 	context->executeCommand(shareCommand);
++#endif
+   }
+ 
+   // Restore the file name.
+diff --git a/src/app/commands/filters/filter_worker.cpp b/src/app/commands/filters/filter_worker.cpp
+index c09c8f4..0bf755a 100644
+--- a/src/app/commands/filters/filter_worker.cpp
++++ b/src/app/commands/filters/filter_worker.cpp
+@@ -98,6 +98,9 @@ void FilterWorker::run()
+   base::thread thread(&FilterWorker::thread_proxy, this);
+ 
+   // Open the alert window in foreground (this is modal, locks the main thread)
++#ifdef __EMSCRIPTEN__
++  if (!m_done)
++#endif
+   m_alertWindow->openWindowInForeground();
+ 
+   // Stop the monitoring timer.
+diff --git a/src/app/crash/backup_observer.cpp b/src/app/crash/backup_observer.cpp
+index 9ebcb07..ccaa336 100644
+--- a/src/app/crash/backup_observer.cpp
++++ b/src/app/crash/backup_observer.cpp
+@@ -65,6 +65,10 @@ void BackupObserver::onRemoveDocument(doc::Document* document)
+ 
+ void BackupObserver::backgroundThread()
+ {
++#ifdef __EMSCRIPTEN__
++  // Kothyn: the shell keeps the draft, there is no background thread.
++  return;
++#endif
+   int normalPeriod = 60*Preferences::instance().general.dataRecoveryPeriod();
+   int lockedPeriod = 10;
+ #if 0                           // Just for testing purposes
+diff --git a/src/app/file/file.cpp b/src/app/file/file.cpp
+index 4b0a1c3..6cbd2ea 100644
+--- a/src/app/file/file.cpp
++++ b/src/app/file/file.cpp
+@@ -167,11 +167,11 @@ FileOp* FileOp::createLoadDocumentOperation(Context* context, const char* filena
+       /* TODO add a better dialog to edit file-names */
+       if ((fop->m_loadFlags & FILE_LOAD_SEQUENCE_ASK) && fop->m_context && fop->m_context->isUIAvailable() && fop->m_seq.filename_list.size() > 1) {
+         /* really want load all files? */
+-        bool skip = ui::Alert::show("Notice"
+-                                    "<<Possible animation with:"
++        bool skip = ui::Alert::show("Aviso"
++                                    "<<Pode ser uma animação:"
+                                     "<<%s, %s..."
+-                                    "<<Do you want to load the sequence of bitmaps?"
+-                                    "||&Agree||&Skip",
++                                    "<<Abrir as imagens em sequência?"
++                                    "||&Abrir todas||&Só esta",
+                                     base::get_file_name(fop->m_seq.filename_list[0]).c_str(),
+                                     base::get_file_name(fop->m_seq.filename_list[1]).c_str()) != 1;
+         if (skip) {
+@@ -232,7 +232,7 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+       if (!(fop->m_format->support(FILE_SUPPORT_RGBA)) &&
+           fop->m_document->sprite()->needAlpha()) {
+ 
+-        warnings += "<<- Alpha channel";
++        warnings += "<<- Transparência";
+       }
+       break;
+ 
+@@ -244,7 +244,7 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+       if (!(fop->m_format->support(FILE_SUPPORT_GRAYA)) &&
+           fop->m_document->sprite()->needAlpha()) {
+ 
+-        warnings += "<<- Alpha channel";
++        warnings += "<<- Transparência";
+       }
+       break;
+ 
+@@ -260,14 +260,14 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+   if (fop->m_document->sprite()->totalFrames() > 1) {
+     if (!fop->m_format->support(FILE_SUPPORT_FRAMES) &&
+         !fop->m_format->support(FILE_SUPPORT_SEQUENCES)) {
+-      warnings += "<<- Frames";
++      warnings += "<<- Quadros";
+     }
+   }
+ 
+   // Layers support
+   if (fop->m_document->sprite()->folder()->getLayersCount() > 1) {
+     if (!(fop->m_format->support(FILE_SUPPORT_LAYERS))) {
+-      warnings += "<<- Layers";
++      warnings += "<<- Camadas";
+     }
+   }
+ 
+@@ -275,14 +275,14 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+   if (fop->m_document->sprite()->getPalettes().size() > 1) {
+     if (!fop->m_format->support(FILE_SUPPORT_PALETTES) &&
+         !fop->m_format->support(FILE_SUPPORT_SEQUENCES)) {
+-      warnings += "<<- Palette changes between frames";
++      warnings += "<<- Paletas diferentes por quadro";
+     }
+   }
+ 
+   // Check frames support
+   if (!fop->m_document->sprite()->frameTags().empty()) {
+     if (!fop->m_format->support(FILE_SUPPORT_FRAME_TAGS)) {
+-      warnings += "<<- Frame tags";
++      warnings += "<<- Etiquetas de quadros";
+     }
+   }
+ 
+@@ -322,18 +322,18 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+   if (!warnings.empty()) {
+     // Interative
+     if (context && context->isUIAvailable()) {
+-      warnings += "<<You can use \".ase\" format to keep all this information.";
++      warnings += "<<O formato .aseprite guarda tudo isso.";
+ 
+       if (fatal) {
+-        ui::Alert::show("Error<<File format \".%s\" doesn't support:%s"
++        ui::Alert::show("Erro<<O formato .%s não guarda:%s"
+                                   "||&Close",
+                                   fop->m_format->name(),
+                                   warnings.c_str());
+         return nullptr;
+       } else {
+-        int ret = ui::Alert::show("Warning<<File format \".%s\" doesn't support:%s"
+-                                  "<<Do you want continue with \".%s\" anyway?"
+-                                  "||&Yes||&No",
++        int ret = ui::Alert::show("Atenção<<O formato .%s não guarda:%s"
++                                  "<<Continuar com .%s mesmo assim?"
++                                  "||&Sim||&Não",
+                                   fop->m_format->name(),
+                                   warnings.c_str(),
+                                   fop->m_format->name());
+@@ -419,10 +419,10 @@ FileOp* FileOp::createSaveDocumentOperation(const Context* context,
+ 
+       if (context && context->isUIAvailable() &&
+           fop->m_seq.filename_list.size() > 1 &&
+-          ui::Alert::show("Notice"
+-                          "<<Do you want to export the animation in %d files?"
++          ui::Alert::show("Aviso"
++                          "<<Exportar a animação em %d arquivos?"
+                           "<<%s, %s..."
+-                          "||&Agree||&Cancel",
++                          "||&Exportar||&Cancelar",
+                           int(fop->m_seq.filename_list.size()),
+                           base::get_file_name(fop->m_seq.filename_list[0]).c_str(),
+                           base::get_file_name(fop->m_seq.filename_list[1]).c_str()) != 1) {
+diff --git a/src/app/file_selector.cpp b/src/app/file_selector.cpp
+index 5d0e358..cacda74 100644
+--- a/src/app/file_selector.cpp
++++ b/src/app/file_selector.cpp
+@@ -10,6 +10,11 @@
+ #endif
+ 
+ #include "app/file_selector.h"
++#ifdef __EMSCRIPTEN__
++#include <emscripten/emscripten.h>
++#include <algorithm>
++#include <cstdlib>
++#endif
+ 
+ #include "app/app.h"
+ #include "app/pref/preferences.h"
+@@ -21,6 +26,15 @@
+ 
+ namespace app {
+ 
++#ifdef __EMSCRIPTEN__
++// Kothyn: the shell shows its own chooser, brings the bytes to the memory
++// disk and answers with the path ("scale|path"), or with nothing.
++EM_ASYNC_JS(char*, shell_choose_file, (const char* title, const char* path, const char* exts, int save, int resize), {
++  var r = await Module.escolheArquivo(UTF8ToString(title), UTF8ToString(path), UTF8ToString(exts), !!save, !!resize);
++  return stringToNewUTF8(r || "");
++});
++#endif
++
+ std::string show_file_selector(
+   const std::string& title,
+   const std::string& initialPath,
+@@ -28,6 +42,19 @@ std::string show_file_selector(
+   FileSelectorType type,
+   FileSelectorDelegate* delegate)
+ {
++#ifdef __EMSCRIPTEN__
++  char* raw = shell_choose_file(title.c_str(), initialPath.c_str(), showExtensions.c_str(),
++                                type == FileSelectorType::Save,
++                                delegate && delegate->hasResizeCombobox());
++  std::string answer = raw;
++  free(raw);
++  auto bar = answer.find('|');
++  if (bar == std::string::npos)
++    return std::string();
++  if (delegate && delegate->hasResizeCombobox())
++    delegate->setResizeScale(std::max(0.01, std::atof(answer.c_str())));
++  return answer.substr(bar + 1);
++#endif
+   if (Preferences::instance().experimental.useNativeFileDialog() &&
+       she::instance()->nativeDialogs()) {
+     she::FileDialog* dlg =
+diff --git a/src/app/job.cpp b/src/app/job.cpp
+index 52a04bd..e2d7219 100644
+--- a/src/app/job.cpp
++++ b/src/app/job.cpp
+@@ -62,6 +62,10 @@ void Job::startJob()
+   m_thread = new base::thread(&Job::thread_proc, this);
+ 
+   if (m_alert_window) {
++#ifdef __EMSCRIPTEN__
++    // Kothyn: the job already ran, there is nothing to wait for.
++    if (!m_done_flag)
++#endif
+     m_alert_window->openWindowInForeground();
+ 
+     // The job was canceled by the user?
+diff --git a/src/app/script/app_scripting.cpp b/src/app/script/app_scripting.cpp
+index e7edf10..2105b88 100644
+--- a/src/app/script/app_scripting.cpp
++++ b/src/app/script/app_scripting.cpp
+@@ -346,7 +346,7 @@ namespace app {
+     initEngine();
+     if (!engine)
+       return;
+-    pendingEvents << [&](auto& q){ q.emplace_back(fileName, event); };
++    pendingEvents << [&](auto& q){ q.push_back({fileName, event}); };
+   }
+ 
+   bool AppScripting::eval(const std::string& code, const std::string& path) {
+@@ -417,7 +417,7 @@ namespace app {
+       activeScript = std::filesystem::path(absPath).lexically_normal().string();
+       JSON::Value initEvent;
+       initEvent.push_back("init");
+-      pendingEvents << [&](auto& q){ q.emplace_back(fileName, initEvent); };
++      pendingEvents << [&](auto& q){ q.push_back({fileName, initEvent}); };
+       // Deliver "init" immediately (legacy semantics fired it
+       // synchronously during evalFile).
+       drainEventQueue();
+diff --git a/src/app/task_manager.h b/src/app/task_manager.h
+index d362de5..a0c1672 100644
+--- a/src/app/task_manager.h
++++ b/src/app/task_manager.h
+@@ -120,9 +120,11 @@ namespace app {
+ 
+     TaskManager() {
+       m_timer.Tick.connect(&TaskManager::onTick, this);
++#ifndef __EMSCRIPTEN__
+       for (std::size_t i = 0; i < threads.size(); ++i) {
+         threads[i] = std::thread([this, i]{this->thread(i);});
+       }
++#endif
+     }
+ 
+     ~TaskManager() {
+@@ -137,8 +139,10 @@ namespace app {
+         }
+       }
+ 
++#ifndef __EMSCRIPTEN__
+       for (auto& thread : threads)
+         thread.join();
++#endif
+     }
+ 
+     void thread(int id) {
+@@ -201,7 +205,37 @@ namespace app {
+       return ret;
+     }
+ 
++#ifdef __EMSCRIPTEN__
++    // Kothyn: one slice of one task per tick, on the only thread there is.
++    std::shared_ptr<detail::Task> current;
++    void step() {
++      if (!current) {
++        if (pending.empty())
++          return;
++        current = pending.front();
++        pending.pop_front();
++      }
++      auto task = current;
++      if (task->isAlive) {
++        try {
++          auto data = task->funcTask(task->isAlive);
++          task->data.push_back(data);
++          ready.push_back(task);
++        } catch (...) {
++          task->isAlive = false;
++        }
++      }
++      if (!task->isAlive) {
++        task->isDone = true;
++        current.reset();
++      }
++    }
++#endif
++
+     void onTick() {
++#ifdef __EMSCRIPTEN__
++      step();
++#endif
+       std::size_t maxTasks;
+       {
+         std::lock_guard<std::recursive_mutex> guard(readyMutex);
+diff --git a/src/app/tools/stroke.h b/src/app/tools/stroke.h
+index 6e865fe..58f3cf9 100644
+--- a/src/app/tools/stroke.h
++++ b/src/app/tools/stroke.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include "base/debug.h"
++
+ #include "gfx/point.h"
+ #include "gfx/rect.h"
+ 
+diff --git a/src/app/ui/editor/standby_state.cpp b/src/app/ui/editor/standby_state.cpp
+index 96fa531..f9c29e1 100644
+--- a/src/app/ui/editor/standby_state.cpp
++++ b/src/app/ui/editor/standby_state.cpp
+@@ -210,11 +210,11 @@ bool StandbyState::onMouseDown(Editor* editor, MouseMessage* msg)
+       }
+       else if (!layer->isVisible()) {
+         StatusBar::instance()->showTip(1000,
+-          "Layer '%s' is hidden", layer->name().c_str());
++          "A camada %s está escondida", layer->name().c_str());
+       }
+       else if (!layer->isMovable() || !layer->isEditable()) {
+         StatusBar::instance()->showTip(1000,
+-          "Layer '%s' is locked", layer->name().c_str());
++          "A camada %s está trancada", layer->name().c_str());
+       }
+       else if (!layer->cel(editor->frame())) {
+         StatusBar::instance()->showTip(1000,
+@@ -254,7 +254,7 @@ bool StandbyState::onMouseDown(Editor* editor, MouseMessage* msg)
+         if (layer && image) {
+           if (!layer->isEditable()) {
+             StatusBar::instance()->showTip(1000,
+-              "Layer '%s' is locked", layer->name().c_str());
++              "A camada %s está trancada", layer->name().c_str());
+             return true;
+           }
+ 
+@@ -269,7 +269,7 @@ bool StandbyState::onMouseDown(Editor* editor, MouseMessage* msg)
+     if (layer && editor->isInsideSelection() && msg->left()) {
+       if (!layer->isEditable()) {
+         StatusBar::instance()->showTip(1000,
+-          "Layer '%s' is locked", layer->name().c_str());
++          "A camada %s está trancada", layer->name().c_str());
+         return true;
+       }
+ 
+@@ -551,11 +551,11 @@ void StandbyState::transformSelection(Editor* editor, MouseMessage* msg, HandleT
+     // Other editor is locking the document.
+ 
+     // TODO steal the PixelsMovement of the other editor and use it for this one.
+-    StatusBar::instance()->showTip(1000, "The sprite is locked in other editor");
++    StatusBar::instance()->showTip(1000, "O desenho está ocupado");
+     editor->showMouseCursor(kForbiddenCursor);
+   }
+   catch (const std::bad_alloc&) {
+-    StatusBar::instance()->showTip(1000, "Not enough memory to transform the selection");
++    StatusBar::instance()->showTip(1000, "Falta memória para mexer na seleção");
+     editor->showMouseCursor(kForbiddenCursor);
+   }
+ }
+diff --git a/src/app/ui/editor/tool_loop_impl.cpp b/src/app/ui/editor/tool_loop_impl.cpp
+index 137ed44..260d268 100644
+--- a/src/app/ui/editor/tool_loop_impl.cpp
++++ b/src/app/ui/editor/tool_loop_impl.cpp
+@@ -502,18 +502,18 @@ tools::ToolLoop* create_tool_loop(Editor* editor, Context* context)
+     layer = editor->layer();
+     if (!layer) {
+       StatusBar::instance()->showTip(
+-        1000, "There is no active layer");
++        1000, "Escolha uma camada");
+       return nullptr;
+     }
+     else if (!layer->isVisible()) {
+       StatusBar::instance()->showTip(
+-        1000, "Layer '%s' is hidden", layer->name().c_str());
++        1000, "A camada %s está escondida", layer->name().c_str());
+       return nullptr;
+     }
+     // If the active layer is read-only.
+     else if (!layer->isEditable()) {
+       StatusBar::instance()->showTip(
+-        1000, "Layer '%s' is locked", layer->name().c_str());
++        1000, "A camada %s está trancada", layer->name().c_str());
+       return nullptr;
+     }
+   }
+diff --git a/src/app/ui/main_window.cpp b/src/app/ui/main_window.cpp
+index 92ac7af..65440cd 100644
+--- a/src/app/ui/main_window.cpp
++++ b/src/app/ui/main_window.cpp
+@@ -225,6 +225,9 @@ void MainWindow::showNotification(INotificationDelegate* del)
+ 
+ void MainWindow::showHomeOnOpen()
+ {
++#ifdef __EMSCRIPTEN__
++  return;                       // Kothyn: the shell has its own start screen.
++#endif
+   if (!getHomeView()->parent()) {
+     TabView* selectedTab = m_tabsBar->getSelectedTab();
+ 
+@@ -431,26 +434,29 @@ DropTabResult MainWindow::onDropTab(Tabs* tabs, TabView* tabView, const gfx::Poi
+     return DropTabResult::NOT_HANDLED;
+ }
+ 
++// Kothyn: the touch shell says which panels stay on the screen.
++// 1 menu, 2 tabs, 4 color bar, 8 tool bar, 16 status bar, 32 context bar, 64 timeline
++int shell_panels = 64;
++
+ void MainWindow::configureWorkspaceLayout()
+ {
+   bool normal = (m_mode == NormalMode);
+   bool isDoc = (getDocView() != nullptr);
+ 
+-  m_menuBar->setVisible(normal);
+-  m_tabsBar->setVisible(normal);
+-  colorBarPlaceholder()->setVisible(normal && isDoc);
+-  m_touchBar->setVisible(normal && isDoc && Preferences::instance().touchBar.visible());
+-  m_toolBar->setVisible(normal && isDoc);
+-  m_statusBar->setVisible(normal);
++  m_menuBar->setVisible(normal && (shell_panels & 1));
++  m_tabsBar->setVisible(normal && (shell_panels & 2));
++  colorBarPlaceholder()->setVisible(normal && isDoc && (shell_panels & 4));
++  m_touchBar->setVisible(false);
++  m_toolBar->setVisible(normal && isDoc && (shell_panels & 8));
++  m_statusBar->setVisible(normal && (shell_panels & 16));
+   m_contextBar->setVisible(
+-    isDoc &&
++    isDoc && (shell_panels & 32) &&
+     (m_mode == NormalMode ||
+      m_mode == ContextBarAndTimelineMode));
+   timelinePlaceholder()->setVisible(
+-    isDoc &&
++    isDoc && (shell_panels & 64) &&
+     (m_mode == NormalMode ||
+-     m_mode == ContextBarAndTimelineMode) &&
+-    Preferences::instance().general.visibleTimeline());
++     m_mode == ContextBarAndTimelineMode));
+ 
+   if (m_contextBar->isVisible()) {
+     m_contextBar->updateForActiveTool();
+diff --git a/src/app/ui/main_window.h b/src/app/ui/main_window.h
+index 9914ed6..476794f 100644
+--- a/src/app/ui/main_window.h
++++ b/src/app/ui/main_window.h
+@@ -94,6 +94,8 @@ namespace app {
+     void onSaveLayout(ui::SaveLayoutEvent& ev) override;
+     void onActiveViewChange();
+ 
++  public:
++    void applyShellPanels() { configureWorkspaceLayout(); }
+   private:
+     DocumentView* getDocView();
+     HomeView* getHomeView();
+diff --git a/src/app/ui/timeline.cpp b/src/app/ui/timeline.cpp
+index d6008d9..64454a7 100644
+--- a/src/app/ui/timeline.cpp
++++ b/src/app/ui/timeline.cpp
+@@ -56,7 +56,8 @@
+ // Size of the thumbnail in the screen (width x height), the really
+ // size of the thumbnail bitmap is specified in the
+ // 'generate_thumbnail' routine.
+-#define THUMBSIZE       (12*guiscale())
++// Kothyn: rows a finger can hit.
++#define THUMBSIZE       (19*guiscale())
+ 
+ // Height of the headers.
+ #define HDRSIZE         THUMBSIZE
+diff --git a/src/base/launcher.cpp b/src/base/launcher.cpp
+index cc90452..201b7ec 100644
+--- a/src/base/launcher.cpp
++++ b/src/base/launcher.cpp
+@@ -172,7 +172,8 @@ bool open_folder(const std::string& _file)
+   }
+   return (ret == 0);
+ 
+-#elif ANDROID
++#elif defined(ANDROID) || defined(__EMSCRIPTEN__)
++  return false;
+ 
+   // No-op
+ 
+diff --git a/src/base/thread.cpp b/src/base/thread.cpp
+index a8d568d..5c051df 100644
+--- a/src/base/thread.cpp
++++ b/src/base/thread.cpp
+@@ -62,6 +62,10 @@ bool base::thread::joinable() const
+ 
+ void base::thread::join()
+ {
++#ifdef __EMSCRIPTEN__
++  m_native_handle = (native_handle_type)0;
++  return;
++#endif
+   if (joinable()) {
+ #ifdef _WIN32
+     ::WaitForSingleObject(m_native_handle, INFINITE);
+@@ -74,6 +78,10 @@ void base::thread::join()
+ 
+ void base::thread::detach()
+ {
++#ifdef __EMSCRIPTEN__
++  m_native_handle = (native_handle_type)0;
++  return;
++#endif
+   if (joinable()) {
+ #ifdef _WIN32
+     ::CloseHandle(m_native_handle);
+@@ -91,6 +99,12 @@ base::thread::native_handle_type base::thread::native_handle()
+ 
+ void base::thread::launch_thread(func_wrapper* f)
+ {
++#ifdef __EMSCRIPTEN__
++  // Kothyn: single-threaded build, the work runs right here.
++  m_native_handle = (native_handle_type)1;
++  details::thread_proxy(f);
++  return;
++#endif
+   m_native_handle = (native_handle_type)0;
+ 
+ #ifdef _WIN32
+diff --git a/src/cfg/cfg.cpp b/src/cfg/cfg.cpp
+index b4adbd1..c1c9260 100644
+--- a/src/cfg/cfg.cpp
++++ b/src/cfg/cfg.cpp
+@@ -17,96 +17,6 @@
+ #include <stdlib.h>
+ #include "SimpleIni.h"
+ 
+-#ifdef __EMSCRIPTEN__
+-#include <emscripten/emscripten.h>
+-#include "she/system.h"
+-
+-std::string s_cfgdata;
+-
+-void cfgwrite(){
+-    she::instance()->gfx([&]{
+-      EM_ASM((
+-	self.storage.data = JSON.parse(UTF8ToString($0));
+-	self.storage.dirty = true;
+-	self.storage.commit();
+-      ), s_cfgdata.c_str());
+-    });
+-}
+-
+-bool cfginit(){
+-  auto data = (char*) EM_ASM_PTR((
+-      if (self.storage)
+-	return self.storage.data ? stringToNewUTF8(JSON.stringify(self.storage.data)) : 0;
+-      self.storage = {
+-        data:null,
+-	db:null,
+-	dirty:false,
+-	init(){
+-	  if (storage.wasInit)
+-	      return;
+-	  storage.wasInit = true;
+-
+-	  Object.assign(indexedDB.open("UserSettings", 1), {
+-	    onupgradeneeded(){
+-	      storage.db = this.result;
+-	      console.log(storage.db);
+-	      storage.db.createObjectStore('userSettings', {keyPath: 'key'});
+-	    },
+-	    onerror(){},
+-	    onsuccess(){
+-	      storage.db = this.result;
+-	      let transaction = storage.db.transaction('userSettings', 'readonly');
+-	      let userSettings = transaction.objectStore('userSettings');
+-	      Object.assign(userSettings.get('str'), {
+-		onsuccess(){
+-		  storage.data = (this.result ?? {data:{}}).data;
+-		}
+-	      });
+-	    }
+-	  });
+-	},
+-	commit(){
+-	  if (!storage.dirty) return;
+-	  let transaction = storage.db.transaction('userSettings', 'readwrite');
+-	  let userSettings = transaction.objectStore('userSettings');
+-	  Object.assign(userSettings.put({key:'str', data:storage.data}), {
+-	    onsuccess(){storage.dirty = false;},
+-	    onerror(){}
+-	  });
+-	},
+-	getItem(key){
+-	  console.log(key);
+-	  return storage.data[key];
+-	},
+-	setItem(key, value){
+-	  console.log(key, value);
+-	  storage.dirty = storage.data[key] != value;
+-	  storage.data[key] = value;
+-	}
+-      };
+-      storage.init();
+-      return 0;
+-    ));
+-
+-  if (!data)
+-      return false;
+-
+-  s_cfgdata = data;
+-  free(data);
+-  return true;
+-}
+-
+-void thread_init() {
+-  EM_ASM((
+-    self.storage = {
+-    data: JSON.parse(UTF8ToString($0)),
+-    getItem(key){ return storage.data[key]; },
+-    setItem(key, value){ storage.data[key] = value; }
+-    };
+-  ), s_cfgdata.c_str());
+-}
+-#endif
+-
+ namespace cfg {
+ 
+ class CfgFile::CfgFileImpl {
+@@ -161,19 +71,6 @@ public:
+         LOG("Error '%d' loading configuration from '%s'.", err, m_filename.c_str());
+     } else {
+       std::string data;
+-#ifdef __EMSCRIPTEN__
+-      thread_init();
+-      auto raw = (char*) EM_ASM_PTR({
+-	const value = self.storage.getItem(UTF8ToString($0));
+-	if (value === undefined)
+-	  return 0;
+-	return stringToNewUTF8(value);
+-      }, m_filename.c_str());
+-      if (raw) {
+-	data = raw;
+-	free(raw);
+-      }
+-#endif
+       if (!data.empty())
+ 	m_ini.LoadData(data);
+     }
+@@ -187,18 +84,6 @@ public:
+       return;
+     }
+ 
+-#ifdef __EMSCRIPTEN__
+-    thread_init();
+-    auto cfgdata = (char*) EM_ASM_PTR({
+-      self.storage.setItem(UTF8ToString($0), UTF8ToString($1));
+-      return stringToNewUTF8(JSON.stringify(self.storage.data));
+-    }, m_filename.c_str(), data.c_str());
+-    if (cfgdata) {
+-	s_cfgdata = cfgdata;
+-	free(cfgdata);
+-	cfgwrite();
+-    }
+-#endif
+ 
+     if (base::FileHandle file = base::open_file(m_filename, "wb")) {
+ 	std::fwrite(data.c_str(), 1, data.size(), file.get());
+diff --git a/src/doc/sprite.cpp b/src/doc/sprite.cpp
+index bf2482f..5a2fa95 100644
+--- a/src/doc/sprite.cpp
++++ b/src/doc/sprite.cpp
+@@ -99,7 +99,7 @@ Sprite* Sprite::createBasicSprite(doc::PixelFormat format, int width, int height
+   // Create the first transparent layer.
+   {
+     std::unique_ptr<doc::LayerImage> layer(new doc::LayerImage(sprite.get()));
+-    layer->setName("Layer 1");
++    layer->setName("Camada 1");
+ 
+     // Create the cel.
+     {
+diff --git a/src/ft/face.h b/src/ft/face.h
+index 6888c6c..cd8ca71 100644
+--- a/src/ft/face.h
++++ b/src/ft/face.h
+@@ -7,6 +7,8 @@
+ 
+ #pragma once
+ 
++#include "base/debug.h"
++
+ #include "base/disable_copying.h"
+ #include "base/string.h"
+ #include "ft/freetype_headers.h"
+diff --git a/src/she/event_queue.h b/src/she/event_queue.h
+index 6687c7d..8ee1bf9 100644
+--- a/src/she/event_queue.h
++++ b/src/she/event_queue.h
+@@ -15,6 +15,7 @@ namespace she {
+     virtual ~EventQueue() { }
+     virtual void getEvent(Event& ev, bool canWait) = 0;
+     virtual void queueEvent(const Event& ev) = 0;
++    virtual bool busy() const { return false; }
+ 
+     // On MacOS X we need the EventQueue before the creation of the
+     // System. E.g. when we double-click a file an Event to open that
+diff --git a/src/she/sdl2/sdl2_display.cpp b/src/she/sdl2/sdl2_display.cpp
+index c7c4a39..a18cab9 100644
+--- a/src/she/sdl2/sdl2_display.cpp
++++ b/src/she/sdl2/sdl2_display.cpp
+@@ -222,7 +222,7 @@ namespace she {
+     m_surface = newSurface;
+     she::sdl::screen = newSurface;
+ 
+-    #ifdef EMSCRIPTEN
++    #ifdef KOTHYN_TWO_BUFFERS
+     newSurface = new SDL2Surface(width() / m_scale, height() / m_scale, SDL2Surface::DeleteAndDestroy);
+     if (m_doublebuffer) {
+       m_doublebuffer->blitTo(newSurface, 0, 0, 0, 0, width(), height());
+@@ -244,7 +244,7 @@ namespace she {
+     m_dirty = false;
+ 
+     if (m_renderer) {
+-      #ifdef EMSCRIPTEN
++      #ifdef KOTHYN_TWO_BUFFERS
+       auto texture = static_cast<SDL2Surface*>(m_doublebuffer)->getTexture(nullptr);
+       #else
+       SDL_Rect empty{0, 0, 0, 0};
+diff --git a/src/she/sdl2/she.cpp b/src/she/sdl2/she.cpp
+index 7bec713..74f7415 100644
+--- a/src/she/sdl2/she.cpp
++++ b/src/she/sdl2/she.cpp
+@@ -62,7 +62,6 @@ extern "C" {
+ 	}
+     }
+ }
+-extern bool cfginit();
+ #endif
+ 
+ static she::System* g_instance = nullptr;
+@@ -241,8 +240,17 @@ she::KeyModifiers getSheModifiers() {
+ }
+ 
+ #ifdef __EMSCRIPTEN__
+-EM_JS(int, get_canvas_width, (), { return canvas.clientWidth; });
+-EM_JS(int, get_canvas_height, (), { return canvas.clientHeight; });
++// Kothyn: the shell decides the size in physical pixels.
++EM_JS(int, get_canvas_width, (), { return Module.telaL|0; });
++EM_JS(int, get_canvas_height, (), { return Module.telaA|0; });
++// Kothyn: hands the turn back to the page. Any input wakes it at once.
++EM_ASYNC_JS(void, page_turn, (int ms), {
++  await new Promise(function(ok) {
++    var t = setTimeout(fim, ms);
++    function fim() { clearTimeout(t); Module.acorda = null; ok(); }
++    Module.acorda = fim;
++  });
++});
+ static int oldWidth, oldHeight;
+ 
+ static void addEventListener(const std::string& name, void (*function)(void*), void* data = nullptr) {
+@@ -286,6 +294,8 @@ static void patchEventListeners() {
+ 
+ #endif
+ 
++static int ocupado = 60;
++void shell_wake(int turns) { if (ocupado < turns) ocupado = turns; }
+ static std::deque<she::Event> keybuffer;
+ static bool display_has_mouse = false;
+ namespace she {
+@@ -631,6 +641,8 @@ namespace she {
+       }
+     }
+ 
++    bool busy() const override { return !m_events.empty(); }
++
+     void queueEvent(const Event& event) override {
+       m_events.push(event);
+     }
+@@ -693,6 +705,16 @@ namespace she {
+       if (shutdown)
+ 	return;
+ 
++#ifdef __EMSCRIPTEN__
++      resizeToCanvas();
++      for (auto& entry : sdl::windowIdToDisplay)
++	entry.second->present();
++      static_cast<SDL2EventQueue*>(EventQueue::instance())->refresh();
++      page_turn(EventQueue::instance()->busy() ? 1 : ocupado > 0 ? 8 : 33);
++      if (ocupado > 0)
++	--ocupado;
++      return;
++#endif
+       if (mainThreadId == gfxThreadId) {
+ 	refresh();
+ 	auto now = std::chrono::high_resolution_clock::now();
+@@ -732,57 +754,34 @@ namespace she {
+ 	refresh();
+       }
+       #else
+-      m_func = std::move(func);
+-
+-      addEventListener("dragenter", cancelEvent);
+-      addEventListener("dragover", cancelEvent);
+-      addEventListener("drop", [](void*){
+-	EM_ASM({
+-	  event.stopPropagation();
+-	  event.preventDefault();
+-	  let files = event.dataTransfer?.files;
+-	  if (files?.length) {
+-	    for (let i = 0; i < files.length; ++i) {
+-	      let fr = new FileReader();
+-	      fr.onload = ((fr, name)=>{
+-		  try{ FS.mkdir('/tmp'); }catch(ex){}
+-		  FS.writeFile('/tmp/' + name, new Uint8Array(fr.result));
+-		  canvas.dispatchEvent(new CustomEvent("readFile", {detail:{path:'/tmp/' + name}}));
+-		}).bind(null, fr, files[i].name);
+-	      fr.readAsArrayBuffer(files[i]);
+-	    }
+-	  }
+-        });
+-      });
++      // Kothyn: ASYNCIFY build, the program runs on the page's own thread.
++      mainThreadId = gfxThreadId;
++      return func();
++      #endif
++      return 0;
++    }
+ 
+-      addEventListener("readFile", [](void*){
+-	auto str = (char*) EM_ASM_PTR({return stringToNewUTF8(event.detail.path)});
+-	std::string path = str;
+-	free(str);
++#ifdef __EMSCRIPTEN__
++    void resizeToCanvas() {
++      auto width = get_canvas_width();
++      auto height = get_canvas_height();
++      if (width <= 0 || height <= 0 || (oldWidth == width && oldHeight == height) || sdl::windowIdToDisplay.empty())
++	return;
++      oldWidth = width;
++      oldHeight = height;
++      for (auto& entry : sdl::windowIdToDisplay) {
++	auto display = entry.second;
++	SDL_SetWindowSize(display->m_window, width, height);
++	display->setWidth(width);
++	display->setHeight(height);
++	display->recreateSurface();
+ 	Event event;
+-	event.setType(Event::DropFiles);
+-	event.setFiles({path});
++	event.setType(Event::ResizeDisplay);
++	event.setDisplay(display);
+ 	static_cast<SDL2EventQueue*>(EventQueue::instance())->queueEvent(event);
+-      });
+-
+-      emscripten_set_main_loop([]{
+-	  if (!cfginit())
+-	      return;
+-	  auto sys = static_cast<SDL2System*>(g_instance);
+-	  sys->mainThread = std::thread{[]{
+-	      auto sys = static_cast<SDL2System*>(g_instance);
+-	      sys->mainThreadId = std::this_thread::get_id();
+-	      sys->m_func();
+-	  }};
+-	  emscripten_cancel_main_loop();
+-	  emscripten_set_main_loop([]{
+-	      patchEventListeners();
+-	      static_cast<SDL2System*>(g_instance)->refresh();
+-	  }, 0, true);
+-      }, 0, true);
+-      #endif
+-      return 0;
++      }
+     }
++#endif
+ 
+     void refresh() {
+       if (!sleeping) {
+@@ -970,7 +969,17 @@ namespace she {
+ // It must be defined by the user program code.
+ extern int app_main(int argc, char* argv[]);
+ 
++#ifdef __EMSCRIPTEN__
++static int shell_main(int argc, char* argv[]);
++extern "C" EMSCRIPTEN_KEEPALIVE int motor_main() {
++  static char name[] = "/libresprite";
++  static char* args[] = { name, nullptr };
++  return shell_main(1, args);
++}
++static int shell_main(int argc, char* argv[]) {
++#else
+ int main(const int argc, char* argv[]) {
++#endif
+   #ifdef SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR
+   SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+   #endif
+diff --git a/third_party/delta/Extension.hpp b/third_party/delta/Extension.hpp
+index 53cbfd9..20037b2 100644
+--- a/third_party/delta/Extension.hpp
++++ b/third_party/delta/Extension.hpp
+@@ -236,19 +236,19 @@ public:
+                         arguments.push_back({});
+                     }
+                     if constexpr (std::is_void_v<result_type>) {
+-                        method_traits<CB>::call(cb, static_cast<method_traits<CB>::self_type*>(vself), arguments.data());
++                        method_traits<CB>::call(cb, static_cast<typename method_traits<CB>::self_type*>(vself), arguments.data());
+                         return {};
+                     } else {
+-                        return method_traits<CB>::call(cb, static_cast<method_traits<CB>::self_type*>(vself), arguments.data());
++                        return method_traits<CB>::call(cb, static_cast<typename method_traits<CB>::self_type*>(vself), arguments.data());
+                     }
+                 };
+             } else if constexpr (std::is_same_v<Exportable, Extension::ExportableClass::Getter>) { // Getter
+                 exportable = [cb = std::forward<CB>(cb)](void* vself) -> JSON::Value {
+-                    return method_traits<CB>::call(cb, static_cast<method_traits<CB>::self_type*>(vself), nullptr);
++                    return method_traits<CB>::call(cb, static_cast<typename method_traits<CB>::self_type*>(vself), nullptr);
+                 };
+             } else if constexpr (std::is_same_v<Exportable, Extension::ExportableClass::Setter>) { // Setter
+                 exportable = [cb = std::forward<CB>(cb)](void* vself, JSON::Value& value) -> void {
+-                    method_traits<CB>::call(cb, static_cast<method_traits<CB>::self_type*>(vself), &value);
++                    method_traits<CB>::call(cb, static_cast<typename method_traits<CB>::self_type*>(vself), &value);
+                 };
+             } else { // if constexpr (std::is_same_v<Exportable, Extension::Exportable>) { // Function
+                 exportable = [cb = std::forward<CB>(cb)](JSON::Array& arguments) -> JSON::Value {
+diff --git a/third_party/delta/QuickJSInterpreter.cpp b/third_party/delta/QuickJSInterpreter.cpp
+index 0dc295d..80a09db 100644
+--- a/third_party/delta/QuickJSInterpreter.cpp
++++ b/third_party/delta/QuickJSInterpreter.cpp
+@@ -528,7 +528,7 @@ public:
+     }
+ 
+     void addAPIFunction(const std::string& name, const std::function<JSON::Value(JSON::Array&)>& func) override {
+-        functionDataList.emplace_back(func, *this);
++        functionDataList.push_back({func, *this});
+         JSHandle global{ctx.get(), JS_GetGlobalObject(ctx.get())};
+         JSValue ptr = JS_MKPTR(0, (void*)&functionDataList.back());
+         JSValue jsFunc = JS_NewCFunctionData(
+@@ -677,7 +677,7 @@ public:
+         }
+ 
+         void addMethod(const std::string& name, const std::function<JSON::Value(void* self, JSON::Array&)>& func) override {
+-            methods.emplace_back(func, *this);
++            methods.push_back({func, *this});
+             JSValue ptr = JS_MKPTR(0, (void*) &methods.back());
+             JSValue methodFunc = JS_NewCFunctionData(
+                 q.ctx.get(),
+@@ -722,7 +722,7 @@ public:
+             JSValue setterFunc = JS_UNDEFINED;
+ 
+             if (get) {
+-                getters.emplace_back(get, *this);
++                getters.push_back({get, *this});
+                 JSValue ptr = JS_MKPTR(0, (void*) &getters.back());
+                 getterFunc = JS_NewCFunctionData(
+                     q.ctx.get(),
+@@ -749,7 +749,7 @@ public:
+             }
+ 
+             if (set) {
+-                setters.emplace_back(set, *this);
++                setters.push_back({set, *this});
+                 JSValue ptr = JS_MKPTR(0, (void*) &setters.back());
+                 setterFunc = JS_NewCFunctionData(
+                     q.ctx.get(),

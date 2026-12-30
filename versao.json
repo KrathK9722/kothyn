@@ -1,14 +1,15 @@
 {
- "codigo": 36,
- "nome": "alpha 36",
- "apk": "apk/Kothyn-36.apk",
- "tamanho": 614071,
- "sha256": "4d550ae724f4d0abc921400e9219e359b840891b240a0d338b495e688e6887e9",
+ "codigo": 37,
+ "nome": "alpha 37",
+ "apk": "apk/Kothyn-37.apk",
+ "tamanho": 3547182,
+ "sha256": "0f6e43a6932f2de94f025d6ff7ecd6d6de2bca6383d76f138993daf809fc615b",
  "novidades": [
-  "Leituras, cópias e sincronizações continuam em segundo plano, com o andamento nas notificações",
-  "Celular deitado, tablet e controle de videogame",
-  "Corrigir senhas, caminhos e nomes direto no Checkup, com editor de texto",
-  "Aviso quando a economia de bateria liga",
-  "Backup dos ajustes no Drive"
+  "Editor de sprites dentro do app, com camadas e animação, feito a partir do LibreSprite",
+  "Desfazer ações pelo histórico por até 2 dias",
+  "Comparar, editar de novo ou desfazer cada mudança do projeto",
+  "Trocar ou tirar caminho quebrado sem estragar a cena da Godot",
+  "Ver o conteúdo e onde cada arquivo é usado antes de mudar o nome",
+  "O K do Início explica por que mudou de cor"
  ]
 }
