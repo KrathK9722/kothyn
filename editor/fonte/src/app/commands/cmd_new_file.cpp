@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -13,6 +14,7 @@
 #include "app/color.h"
 #include "app/color_utils.h"
 #include "app/commands/command.h"
+#include "app/commands/params.h"
 #include "app/console.h"
 #include "app/document.h"
 #include "app/modules/editors.h"
@@ -44,7 +46,12 @@ public:
   Command* clone() const override { return new NewFileCommand(*this); }
 
 protected:
+  void onLoadParams(const Params& params) override;
   void onExecute(Context* context) override;
+
+private:
+  // Kothyn: size, color mode and background given by the touch shell (no window).
+  int m_w = 0, m_h = 0, m_mode = 0, m_bg = 0;
 };
 
 static int _sprite_counter = 0;
@@ -54,6 +61,14 @@ NewFileCommand::NewFileCommand()
             "New File",
             CmdRecordableFlag)
 {
+}
+
+void NewFileCommand::onLoadParams(const Params& params)
+{
+  m_w = std::atoi(params.get("width").c_str());
+  m_h = std::atoi(params.get("height").c_str());
+  m_mode = std::atoi(params.get("mode").c_str());
+  m_bg = std::atoi(params.get("bg").c_str());
 }
 
 /**
@@ -104,9 +119,11 @@ void NewFileCommand::onExecute(Context* context)
   window.bgColor()->setSelectedItem(bg);
 
   // Open the window
-  window.openWindowInForeground();
+  const bool given = (m_w > 0 && m_h > 0);
+  if (!given)
+    window.openWindowInForeground();
 
-  if (window.closer() == window.okButton()) {
+  if (given || window.closer() == window.okButton()) {
     bool ok = false;
 
     // Get the options
@@ -114,6 +131,12 @@ void NewFileCommand::onExecute(Context* context)
     w = window.width()->textInt();
     h = window.height()->textInt();
     bg = window.bgColor()->selectedItem();
+    if (given) {
+      format = (doc::PixelFormat)m_mode;
+      w = m_w;
+      h = m_h;
+      bg = m_bg;
+    }
 
     static_assert(IMAGE_RGB == 0, "RGB pixel format should be 0");
     static_assert(IMAGE_INDEXED == 2, "Indexed pixel format should be 2");

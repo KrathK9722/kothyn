@@ -3,15 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Editor de sprites</title>
+<title>Korite</title>
 <link rel="stylesheet" href="sprite.css">
 </head>
 <body>
 <header id="topo"></header>
-<main id="palco"><canvas id="canvas" tabindex="-1"></canvas><div id="capa"></div><div id="dica" role="status"></div></main>
+<main id="palco"><canvas id="canvas" tabindex="-1"></canvas><div id="capa"></div><div id="mira" hidden></div><button id="risca" hidden aria-label="Desenhar"></button><button id="mostra" hidden aria-label="Mostrar os botões"></button><div id="dica" role="status"></div></main>
+<section id="tempo" aria-label="Camadas e quadros"></section>
 <div id="opcoes"></div>
 <div id="cores"></div>
 <nav id="ferr" aria-label="Ferramentas"></nav>
+<div id="solto" hidden></div>
+<div id="arr" hidden></div>
 <div id="folha" hidden></div>
 <input id="teclado" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1" aria-hidden="true">
 <script src="sprite.js"></script>

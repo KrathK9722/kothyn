@@ -1,15 +1,15 @@
 {
- "codigo": 37,
- "nome": "alpha 37",
- "apk": "apk/Kothyn-37.apk",
- "tamanho": 3547182,
- "sha256": "0f6e43a6932f2de94f025d6ff7ecd6d6de2bca6383d76f138993daf809fc615b",
+ "codigo": 38,
+ "nome": "alpha 38",
+ "apk": "apk/Kothyn-38.apk",
+ "tamanho": 3575854,
+ "sha256": "266b2174337d5709abc27c2b40f3e4c79a632def7d773f6382c2eda4bbff6d30",
  "novidades": [
-  "Editor de sprites dentro do app, com camadas e animação, feito a partir do LibreSprite",
-  "Desfazer ações pelo histórico por até 2 dias",
-  "Comparar, editar de novo ou desfazer cada mudança do projeto",
-  "Trocar ou tirar caminho quebrado sem estragar a cena da Godot",
-  "Ver o conteúdo e onde cada arquivo é usado antes de mudar o nome",
-  "O K do Início explica por que mudou de cor"
+  "Korite: aba própria do editor de sprites, com recentes e vários desenhos abertos",
+  "Botões do começo do editor voltaram a responder ao toque",
+  "Camadas e quadros em painel de toque, com miniaturas",
+  "Mudar o lugar e o tamanho de cada painel",
+  "Tudo do editor cabe na tela, em pé e deitado",
+  "Cursor de precisão para desenhar pixel a pixel"
  ]
 }

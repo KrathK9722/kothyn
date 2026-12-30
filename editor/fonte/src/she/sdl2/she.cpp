@@ -247,7 +247,7 @@ EM_JS(int, get_canvas_height, (), { return Module.telaA|0; });
 // Kothyn: hands the turn back to the page. Any input wakes it at once.
 EM_ASYNC_JS(void, page_turn, (int ms), {
   await new Promise(function(ok) {
-    var t = setTimeout(fim, ms);
+    var t = setTimeout(fim, Module.dorme ? 1500 : ms);
     function fim() { clearTimeout(t); Module.acorda = null; ok(); }
     Module.acorda = fim;
   });

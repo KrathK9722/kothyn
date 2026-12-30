@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite UI Library
 // Copyright (C) 2001-2015  David Capello
 //
@@ -227,12 +228,30 @@ void Window::moveWindow(const gfx::Rect& rect)
   moveWindow(rect, true);
 }
 
+// Kothyn: no window opens with a part outside of the screen.
+bool Window::keepOnScreen()
+{
+  if (m_isDesktop)
+    return false;
+  gfx::Rect m = Manager::getDefault()->bounds(), r = bounds();
+  int x = std::max(m.x, std::min(r.x, m.x2() - r.w));
+  int y = std::max(m.y, std::min(r.y, m.y2() - r.h));
+  if (x == r.x && y == r.y)
+    return false;
+  if (parent())
+    moveWindow(gfx::Rect(x, y, r.w, r.h));
+  else
+    positionWindow(x, y);
+  return true;
+}
+
 void Window::openWindow()
 {
   if (!parent()) {
     if (m_isAutoRemap)
       centerWindow();
 
+    keepOnScreen();
     Manager::getDefault()->_openWindow(this);
   }
 }

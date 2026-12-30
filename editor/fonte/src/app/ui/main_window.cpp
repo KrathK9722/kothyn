@@ -467,4 +467,31 @@ void MainWindow::configureWorkspaceLayout()
   invalidate();
 }
 
+// Kothyn: side 0 bottom, 1 right, 2 left, 3 top. percent: space for the timeline.
+void MainWindow::placeTimeline(int side, double percent)
+{
+  auto s = timelineSplitter();
+  ui::Widget* a = workspacePlaceholder();
+  ui::Widget* b = timelinePlaceholder();
+  const bool first = (side >= 2);
+  s->setAlign(side == 1 || side == 2 ? HORIZONTAL : VERTICAL);
+  if ((s->children().front() == b) != first) {
+    s->removeChild(a);
+    s->removeChild(b);
+    s->addChild(first ? b : a);
+    s->addChild(first ? a : b);
+  }
+  s->setPosition(first ? percent : 100.0 - percent);
+  layout();
+  invalidate();
+}
+
+ui::Widget* MainWindow::shellPanel(int which)
+{
+  if (which == 0) return timelineSplitter();
+  if (which == 1) return timelinePlaceholder();
+  if (which == 2) return colorBarPlaceholder();
+  return workspacePlaceholder();
+}
+
 } // namespace app

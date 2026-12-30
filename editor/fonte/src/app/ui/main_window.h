@@ -97,6 +97,8 @@ namespace app {
 
   public:
     void applyShellPanels() { configureWorkspaceLayout(); }
+    void placeTimeline(int side, double percent);
+    ui::Widget* shellPanel(int which);
   private:
     DocumentView* getDocView();
     HomeView* getHomeView();

@@ -1,8 +1,8 @@
-# Editor de sprites do Kothyn
+# Korite, o editor de sprites do Kothyn
 
 **Este editor usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações.** O LibreSprite é software livre sob a licença GNU GPL versão 2, criado a partir do Aseprite de David Capello (2001 a 2016) e mantido pelos [colaboradores do LibreSprite](fonte/CONTRIBUTORS.md) (2016 a 2026). O Kothyn não é um projeto oficial do LibreSprite nem do Aseprite.
 
-Esta pasta tem o código completo do editor que vem no Kothyn alpha 37, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
+Esta pasta tem o código completo do editor que vem no Kothyn alpha 38, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
 
 ## O que é de quem
 
@@ -19,6 +19,7 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 37, sob a me
 ## Arquivos do LibreSprite modificados
 
 - `fonte/src/app/commands/cmd_export_sprite_sheet.cpp`
+- `fonte/src/app/commands/cmd_new_file.cpp`
 - `fonte/src/app/commands/cmd_new_frame.cpp`
 - `fonte/src/app/commands/cmd_new_layer.cpp`
 - `fonte/src/app/commands/cmd_new_layer_set.cpp`
@@ -45,6 +46,8 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 37, sob a me
 - `fonte/src/she/event_queue.h`
 - `fonte/src/she/sdl2/sdl2_display.cpp`
 - `fonte/src/she/sdl2/she.cpp`
+- `fonte/src/ui/window.cpp`
+- `fonte/src/ui/window.h`
 - `fonte/third_party/delta/Extension.hpp`
 - `fonte/third_party/delta/QuickJSInterpreter.cpp`
 

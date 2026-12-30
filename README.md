@@ -4,16 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 37](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-37.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 38](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-38.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Editor de sprites dentro do app, com camadas e animação, feito a partir do LibreSprite
-- Desfazer ações pelo histórico por até 2 dias
-- Comparar, editar de novo ou desfazer cada mudança do projeto
-- Trocar ou tirar caminho quebrado sem estragar a cena da Godot
-- Ver o conteúdo e onde cada arquivo é usado antes de mudar o nome
-- O K do Início explica por que mudou de cor
+- Korite: aba própria do editor de sprites, com recentes e vários desenhos abertos
+- Botões do começo do editor voltaram a responder ao toque
+- Camadas e quadros em painel de toque, com miniaturas
+- Mudar o lugar e o tamanho de cada painel
+- Tudo do editor cabe na tela, em pé e deitado
+- Cursor de precisão para desenhar pixel a pixel
 
 ## Como instalar
 
@@ -23,6 +23,6 @@ App Android para ver e organizar arquivos do celular, do Google Drive e do GitHu
 
 ## Código usado de outro projeto
 
-O editor de sprites do Kothyn **usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações**. O LibreSprite é software livre sob a licença GPL versão 2. O código completo do editor, com a lista de tudo o que foi modificado, está na pasta [editor](editor), sob a mesma licença. O restante do Kothyn não usa código do LibreSprite.
+O Korite, editor de sprites do Kothyn, **usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações**. O LibreSprite é software livre sob a licença GPL versão 2. O código completo do editor, com a lista de tudo o que foi modificado, está na pasta [editor](editor), sob a mesma licença. O restante do Kothyn não usa código do LibreSprite.
 
 Versão em testes. [Política de privacidade](privacidade.html).

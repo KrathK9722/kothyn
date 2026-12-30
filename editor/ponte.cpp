@@ -16,6 +16,19 @@
 #include "app/context_access.h"
 #include "app/document.h"
 #include "app/document_undo.h"
+#include "app/cmd/add_frame_tag.h"
+#include "app/cmd/remove_frame_tag.h"
+#include "app/cmd/set_frame_tag_anidir.h"
+#include "app/cmd/set_frame_tag_name.h"
+#include "app/cmd/set_frame_tag_range.h"
+#include "app/cmd/set_layer_blend_mode.h"
+#include "app/cmd/set_layer_name.h"
+#include "app/cmd/set_layer_opacity.h"
+#include "app/document_api.h"
+#include "app/modules/gui.h"
+#include "app/transaction.h"
+#include "doc/frame_tag.h"
+#include "doc/image.h"
 #include "app/file/file.h"
 #include "app/ini_file.h"
 #include "app/modules/palettes.h"
@@ -45,11 +58,14 @@
 #include "ui/manager.h"
 #include "ui/menu.h"
 #include "ui/separator.h"
+#include "ui/splitter.h"
 #include "ui/view.h"
 #include "ui/window.h"
 
 #include <emscripten/emscripten.h>
+#include <cmath>
 #include <string>
+#include <vector>
 
 using namespace app;
 
@@ -348,6 +364,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_ajuste(const char* qual, int v) {
     else if (q == "contiguo") p.contiguous(v != 0);
     else if (q == "opacidade") p.opacity(v);
     else if (q == "cheia") p.filled(v != 0);
+    else if (q == "tinta") p.ink(app::tools::InkType(v));
     else if (q == "pixel") p.freehandAlgorithm(v ? app::tools::FreehandAlgorithm::PIXEL_PERFECT : app::tools::FreehandAlgorithm::REGULAR);
     App::instance()->contextBar()->updateForActiveTool();
   });
@@ -395,6 +412,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
   n("escreve", foco && !foco->isReadOnly());
   if (doc && doc->sprite()) {
     auto s = doc->sprite();
+    n("id", int(doc->id()));
     o += ",\"arquivo\":"; aspas(o, doc->filename());
     n("mod", doc->isModified());
     n("l", s->width()); n("a", s->height());
@@ -427,6 +445,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
     o += ",\"ferramenta\":"; aspas(o, t->getId());
     n("tamanho", p.brush.size()); n("forma", int(p.brush.type())); n("angulo", p.brush.angle());
     n("tolerancia", p.tolerance()); n("contiguo", p.contiguous());
+    n("tinta", int(p.ink()));
     n("opacidade", p.opacity()); n("cheia", p.filled());
     n("pixel", p.freehandAlgorithm() == app::tools::FreehandAlgorithm::PIXEL_PERFECT);
   }
@@ -494,6 +513,260 @@ EMSCRIPTEN_KEEPALIVE int ponte_janela(int altura) {
     maior = std::max(maior, altura ? std::max(t.h, w->bounds().h) : std::max(t.w, w->bounds().w));
   }
   return maior;
+}
+// Traz para dentro da tela a janela que ficou com uma parte de fora.
+EMSCRIPTEN_KEEPALIVE void ponte_ajeita() {
+  depois([] {
+    std::vector<ui::Window*> v;
+    for (auto c : ui::Manager::getDefault()->children())
+      if (auto w = dynamic_cast<ui::Window*>(c))
+        if (w != App::instance()->mainWindow() && w->isVisible()) v.push_back(w);
+    for (auto w : v) w->keepOnScreen();
+  });
+}
+// Camadas e quadros: lado (0 baixo, 1 direita, 2 esquerda, 3 cima) e espaço em % da área.
+EMSCRIPTEN_KEEPALIVE void ponte_tempo(int lado, double parte) {
+  depois([=] { if (pronto()) App::instance()->mainWindow()->placeTimeline(lado, parte); });
+}
+// Largura do painel completo de cores, em pixels.
+EMSCRIPTEN_KEEPALIVE void ponte_larga(int px) {
+  depois([=] {
+    if (!pronto()) return;
+    auto s = dynamic_cast<ui::Splitter*>(App::instance()->mainWindow()->shellPanel(2)->parent());
+    if (s) { s->setPosition(px); s->layout(); s->invalidate(); }
+  });
+}
+// Onde está cada painel: [divisor, camadas e quadros, cores, desenho], cada um [x,y,l,a] ou 0.
+EMSCRIPTEN_KEEPALIVE const char* ponte_areas() {
+  if (!pronto()) return da("[0,0,0,0]");
+  std::string o = "[";
+  for (int i = 0; i < 4; ++i) {
+    auto w = App::instance()->mainWindow()->shellPanel(i);
+    if (i) o += ',';
+    if (!w || !w->isVisible()) { o += '0'; continue; }
+    auto r = w->bounds();
+    char b[64];
+    snprintf(b, sizeof b, "[%d,%d,%d,%d]", r.x, r.y, r.w, r.h);
+    o += b;
+  }
+  o += ']';
+  return da(o);
+}
+// Camadas, quadros e etiquetas para o painel de toque. As camadas vêm de baixo para cima.
+EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
+  auto doc = pronto() ? UIContext::instance()->activeDocument() : nullptr;
+  auto s = doc ? doc->sprite() : nullptr;
+  auto e = UIContext::instance()->activeEditor();
+  if (!s || !e) return da("null");
+  std::string o = "{\"cam\":[";
+  std::vector<doc::Layer*> v;
+  s->getLayersList(v);
+  int at = -1;
+  for (size_t i = 0; i < v.size(); ++i) {
+    auto l = v[i];
+    if (l == e->layer()) at = int(i);
+    if (i) o += ',';
+    o += "{\"n\":"; aspas(o, l->name());
+    o += ",\"v\":" + std::to_string(int(l->isVisible())) + ",\"e\":" + std::to_string(int(l->isEditable())) +
+         ",\"f\":" + std::to_string(int(l->isBackground()));
+    if (auto im = dynamic_cast<doc::LayerImage*>(l))
+      o += ",\"o\":" + std::to_string(im->opacity()) + ",\"b\":" + std::to_string(int(im->blendMode()));
+    o += ",\"c\":[";
+    for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
+      if (f) o += ',';
+      auto c = l->isImage() ? l->cel(f) : nullptr;
+      if (!c || !c->image()) { o += '0'; continue; }
+      unsigned h = c->image()->id() * 2654435761u ^ c->image()->version() * 40503u ^ unsigned(c->x() * 7919 + c->y() * 104729);
+      o += std::to_string((h & 0x3fffffff) + 1);
+    }
+    o += "]}";
+  }
+  o += "],\"ms\":[";
+  for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
+    if (f) o += ',';
+    o += std::to_string(s->frameDuration(f));
+  }
+  o += "],\"et\":[";
+  bool p = true;
+  for (auto t : s->frameTags()) {
+    if (!p) o += ',';
+    p = false;
+    char b[120];
+    snprintf(b, sizeof b, "{\"id\":%d,\"a\":%d,\"z\":%d,\"d\":%d,\"cor\":\"#%02x%02x%02x\",\"n\":", int(t->id()), int(t->fromFrame()), int(t->toFrame()),
+             int(t->aniDir()), doc::rgba_getr(t->color()), doc::rgba_getg(t->color()), doc::rgba_getb(t->color()));
+    o += b; aspas(o, t->name()); o += '}';
+  }
+  auto& os = Preferences::instance().document(doc).onionskin;
+  o += "],\"cam_at\":" + std::to_string(at) + ",\"q_at\":" + std::to_string(int(e->frame())) + ",\"toca\":" + std::to_string(int(e->isPlaying()));
+  o += ",\"ceb\":{\"antes\":" + std::to_string(os.prevFrames()) + ",\"depois\":" + std::to_string(os.nextFrames()) + ",\"forca\":" + std::to_string(os.opacityBase()) +
+       ",\"passo\":" + std::to_string(os.opacityStep()) + ",\"tom\":" + std::to_string(int(os.type())) + ",\"so\":" + std::to_string(int(os.currentLayer())) +
+       ",\"frente\":" + std::to_string(int(os.position())) + "}}";
+  return da(o);
+}
+// Miniatura RGBA de um pedaço da animação, no tamanho pedido. Devolve onde ela está na memória.
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_mini(int cam, int quadro, int w, int h) {
+  static std::vector<uint8_t> px;
+  px.assign(size_t(w) * h * 4, 0);
+  auto d = pronto() ? UIContext::instance()->activeDocument() : nullptr;
+  auto s = d ? d->sprite() : nullptr;
+  auto l = s ? s->indexToLayer(doc::LayerIndex(cam)) : nullptr;
+  auto c = l && l->isImage() ? l->cel(quadro) : nullptr;
+  if (!c || !c->image()) return px.data();
+  auto im = c->image();
+  auto pal = s->palette(quadro);
+  double k = std::max(double(s->width()) / w, double(s->height()) / h);
+  double ox = (s->width() - w * k) / 2, oy = (s->height() - h * k) / 2;
+  for (int y = 0; y < h; ++y)
+    for (int x = 0; x < w; ++x) {
+      int u = int(std::floor(ox + (x + .5) * k)) - c->x(), v = int(std::floor(oy + (y + .5) * k)) - c->y();
+      if (u < 0 || v < 0 || u >= im->width() || v >= im->height()) continue;
+      auto q = im->getPixel(u, v);
+      auto o = &px[(size_t(y) * w + x) * 4];
+      if (im->pixelFormat() == doc::IMAGE_GRAYSCALE) { o[0] = o[1] = o[2] = doc::graya_getv(q); o[3] = doc::graya_geta(q); continue; }
+      if (im->pixelFormat() == doc::IMAGE_INDEXED) {
+        if (!l->isBackground() && q == im->maskColor()) continue;
+        q = pal->getEntry(q);
+      }
+      o[0] = doc::rgba_getr(q); o[1] = doc::rgba_getg(q); o[2] = doc::rgba_getb(q); o[3] = doc::rgba_geta(q);
+    }
+  return px.data();
+}
+// Uma ação do painel de camadas e quadros. Tudo que muda o desenho entra no desfazer.
+EMSCRIPTEN_KEEPALIVE void ponte_faz(const char* qual, int a, int b, const char* txt) {
+  std::string q = qual, t = txt ? txt : "";
+  depois([=] {
+    auto ctx = UIContext::instance();
+    auto e = pronto() ? ctx->activeEditor() : nullptr;
+    auto d = ctx->activeDocument();
+    if (!e || !d || !d->sprite()) return;
+    auto s = d->sprite();
+    if (e->isPlaying()) e->stop();
+    auto l = s->indexToLayer(doc::LayerIndex(a));
+    if (q == "camada") { if (l) e->setLayer(l); return; }
+    if (q == "quadro") { if (a >= 0 && a < s->totalFrames()) e->setFrame(a); return; }
+    if (q == "ver" || q == "tranca") {
+      if (!l) return;
+      if (q == "ver") l->setVisible(b != 0); else l->setEditable(b != 0);
+      update_screen_for_document(d);
+      return;
+    }
+    if (q == "cebola") {
+      auto& o = Preferences::instance().document(d).onionskin;
+      if (t == "antes") o.prevFrames(a);
+      else if (t == "depois") o.nextFrames(a);
+      else if (t == "forca") o.opacityBase(a);
+      else if (t == "passo") o.opacityStep(a);
+      else if (t == "tom") o.type(decltype(o.type())(a));
+      else if (t == "so") o.currentLayer(a != 0);
+      else if (t == "frente") o.position(render::OnionskinPosition(a));
+      update_screen_for_document(d);
+      return;
+    }
+    try {
+      ContextWriter w(ctx, 500);
+      Transaction tr(ctx, "Camadas e quadros", ModifyDocument);
+      DocumentApi api = d->getApi(tr);
+      auto im = dynamic_cast<doc::LayerImage*>(l);
+      if (q == "nome" && l) tr.execute(new cmd::SetLayerName(l, t));
+      else if (q == "opacidade" && im) tr.execute(new cmd::SetLayerOpacity(im, std::max(0, std::min(255, b))));
+      else if (q == "mistura" && im) tr.execute(new cmd::SetLayerBlendMode(im, doc::BlendMode(b)));
+      else if (q == "tira" && l && s->countLayers() > 1) {
+        auto n = l->getPrevious() ? l->getPrevious() : l->getNext();
+        if (e->layer() == l) e->setLayer(n);
+        api.removeLayer(l);
+      }
+      else if (q == "leva" && l && l->isMovable() && a != b) {      // põe a camada no lugar b
+        auto z = s->indexToLayer(doc::LayerIndex(b));
+        if (!z) return;
+        if (b > a) api.restackLayerAfter(l, z);
+        else if (z->isBackground()) { if (a - b > 1) api.restackLayerAfter(l, z); }
+        else api.restackLayerBefore(l, z);
+      }
+      else if (q == "ms" && a < s->totalFrames()) api.setFrameDuration(s, a, std::max(1, std::min(65535, b)));
+      else if (q == "msTodos") api.setFrameRangeDuration(s, 0, s->lastFrame(), std::max(1, std::min(65535, b)));
+      else if (q == "levaQ" && a != b) { api.moveFrame(s, a, b > a ? b + 1 : b); }
+      else if (q == "tiraQ" && s->totalFrames() > 1) api.removeFrame(s, a);
+      else if (q == "limpa" && im) api.clearCel(im, b);
+      else if (q == "tagNova") {
+        auto g = new doc::FrameTag(std::min(a, b), std::max(a, b));
+        g->setName(t);
+        g->setColor(doc::rgba(0x7f, 0xa9, 0xbd, 255));
+        tr.execute(new cmd::AddFrameTag(s, g));
+      }
+      else if (q == "tagTira" || q == "tagNome" || q == "tagDir" || q == "tagDe" || q == "tagAte") {
+        doc::FrameTag* g = nullptr;
+        for (auto x : s->frameTags()) if (int(x->id()) == a) g = x;
+        if (!g) return;
+        if (q == "tagTira") tr.execute(new cmd::RemoveFrameTag(s, g));
+        else if (q == "tagNome") tr.execute(new cmd::SetFrameTagName(g, t));
+        else if (q == "tagDir") tr.execute(new cmd::SetFrameTagAniDir(g, doc::AniDir(b)));
+        else {
+          int de = g->fromFrame(), ate = g->toFrame();
+          if (q == "tagDe") de = std::max(0, std::min(b, ate)); else ate = std::min(int(s->lastFrame()), std::max(b, de));
+          tr.execute(new cmd::SetFrameTagRange(g, de, ate));
+        }
+      }
+      else return;
+      tr.commit();
+      if (q == "levaQ") e->setFrame(b);
+    } catch (const std::exception&) { return; }
+    update_screen_for_document(d);
+  });
+}
+// Desenhos abertos, na ordem das abas.
+EMSCRIPTEN_KEEPALIVE const char* ponte_docs() {
+  std::string o = "[";
+  if (pronto()) {
+    auto at = UIContext::instance()->activeDocument();
+    bool p = true;
+    for (auto x : UIContext::instance()->documents()) {
+      auto d = static_cast<app::Document*>(x);
+      if (!p) o += ',';
+      p = false;
+      o += "{\"id\":" + std::to_string(d->id()) + ",\"mod\":" + std::to_string(int(d->isModified())) +
+           ",\"at\":" + std::to_string(int(d == at)) + ",\"p\":";
+      aspas(o, d->filename());
+      o += '}';
+    }
+  }
+  o += ']';
+  return da(o);
+}
+static app::Document* achaDoc(int id) {
+  for (auto x : UIContext::instance()->documents())
+    if (int(x->id()) == id) return static_cast<app::Document*>(x);
+  return nullptr;
+}
+EMSCRIPTEN_KEEPALIVE void ponte_vai(int id) {
+  depois([id] { if (auto d = achaDoc(id)) UIContext::instance()->setActiveDocument(d); });
+}
+// Fecha sem perguntar: quem pergunta é a casca.
+EMSCRIPTEN_KEEPALIVE void ponte_fecha(int id) {
+  depois([id] {
+    auto ctx = UIContext::instance();
+    auto d = achaDoc(id);
+    if (!d) return;
+    auto antes = ctx->activeDocument();
+    ctx->setActiveDocument(d);
+    d->markAsSaved();
+    ctx->executeCommand(CommandsModule::instance()->getCommandByName("CloseFile"));
+    if (antes && antes != d) ctx->setActiveDocument(antes);
+  });
+}
+// Ajustes do desenho aberto, pelo nome.
+EMSCRIPTEN_KEEPALIVE void ponte_vista_ajuste(const char* qual, int v) {
+  std::string q = qual;
+  depois([q, v] {
+    auto d = pronto() ? UIContext::instance()->activeDocument() : nullptr;
+    if (!d) return;
+    auto& p = Preferences::instance().document(d);
+    if (q == "simetria") { Preferences::instance().symmetryMode.enabled(true); p.symmetry.mode(app::gen::SymmetryMode(v)); }
+    else if (q == "grade") p.show.grid(v != 0);
+    else if (q == "gradePixel") p.show.pixelGrid(v != 0);
+    else if (q == "ladrilho") p.tiled.mode(filters::TiledMode(v));
+    else if (q == "cebola") p.onionskin.active(v != 0);
+    update_screen_for_document(d);
+  });
 }
 EMSCRIPTEN_KEEPALIVE void ponte_escala(int n) {
   Preferences::instance().experimental.uiScale(n);

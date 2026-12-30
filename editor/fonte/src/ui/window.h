@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite UI Library
 // Copyright (C) 2001-2013, 2015  David Capello
 //
@@ -36,6 +37,7 @@ namespace ui {
     void moveWindow(const gfx::Rect& rect);
 
     void openWindow();
+    bool keepOnScreen();
     void openWindowInForeground();
     void closeWindow(Widget* closer);
 

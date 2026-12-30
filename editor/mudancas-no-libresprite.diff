@@ -11,6 +11,73 @@ index ec9148c..ed8327f 100644
  
    // Copy background and grid preferences
    {
+diff --git a/src/app/commands/cmd_new_file.cpp b/src/app/commands/cmd_new_file.cpp
+index 7f01601..96bac6f 100644
+--- a/src/app/commands/cmd_new_file.cpp
++++ b/src/app/commands/cmd_new_file.cpp
+@@ -13,6 +13,7 @@
+ #include "app/color.h"
+ #include "app/color_utils.h"
+ #include "app/commands/command.h"
++#include "app/commands/params.h"
+ #include "app/console.h"
+ #include "app/document.h"
+ #include "app/modules/editors.h"
+@@ -44,7 +45,12 @@ public:
+   Command* clone() const override { return new NewFileCommand(*this); }
+ 
+ protected:
++  void onLoadParams(const Params& params) override;
+   void onExecute(Context* context) override;
++
++private:
++  // Kothyn: size, color mode and background given by the touch shell (no window).
++  int m_w = 0, m_h = 0, m_mode = 0, m_bg = 0;
+ };
+ 
+ static int _sprite_counter = 0;
+@@ -56,6 +62,14 @@ NewFileCommand::NewFileCommand()
+ {
+ }
+ 
++void NewFileCommand::onLoadParams(const Params& params)
++{
++  m_w = std::atoi(params.get("width").c_str());
++  m_h = std::atoi(params.get("height").c_str());
++  m_mode = std::atoi(params.get("mode").c_str());
++  m_bg = std::atoi(params.get("bg").c_str());
++}
++
+ /**
+  * Shows the "New Sprite" dialog.
+  */
+@@ -104,9 +118,11 @@ void NewFileCommand::onExecute(Context* context)
+   window.bgColor()->setSelectedItem(bg);
+ 
+   // Open the window
+-  window.openWindowInForeground();
++  const bool given = (m_w > 0 && m_h > 0);
++  if (!given)
++    window.openWindowInForeground();
+ 
+-  if (window.closer() == window.okButton()) {
++  if (given || window.closer() == window.okButton()) {
+     bool ok = false;
+ 
+     // Get the options
+@@ -114,6 +130,12 @@ void NewFileCommand::onExecute(Context* context)
+     w = window.width()->textInt();
+     h = window.height()->textInt();
+     bg = window.bgColor()->selectedItem();
++    if (given) {
++      format = (doc::PixelFormat)m_mode;
++      w = m_w;
++      h = m_h;
++      bg = m_bg;
++    }
+ 
+     static_assert(IMAGE_RGB == 0, "RGB pixel format should be 0");
+     static_assert(IMAGE_INDEXED == 2, "Indexed pixel format should be 2");
 diff --git a/src/app/commands/cmd_new_frame.cpp b/src/app/commands/cmd_new_frame.cpp
 index bf98279..157ffc1 100644
 --- a/src/app/commands/cmd_new_frame.cpp
@@ -494,7 +561,7 @@ index 137ed44..260d268 100644
      }
    }
 diff --git a/src/app/ui/main_window.cpp b/src/app/ui/main_window.cpp
-index 92ac7af..65440cd 100644
+index 92ac7af..e484412 100644
 --- a/src/app/ui/main_window.cpp
 +++ b/src/app/ui/main_window.cpp
 @@ -225,6 +225,9 @@ void MainWindow::showNotification(INotificationDelegate* del)
@@ -547,16 +614,50 @@ index 92ac7af..65440cd 100644
  
    if (m_contextBar->isVisible()) {
      m_contextBar->updateForActiveTool();
+@@ -460,4 +466,31 @@ void MainWindow::configureWorkspaceLayout()
+   invalidate();
+ }
+ 
++// Kothyn: side 0 bottom, 1 right, 2 left, 3 top. percent: space for the timeline.
++void MainWindow::placeTimeline(int side, double percent)
++{
++  auto s = timelineSplitter();
++  ui::Widget* a = workspacePlaceholder();
++  ui::Widget* b = timelinePlaceholder();
++  const bool first = (side >= 2);
++  s->setAlign(side == 1 || side == 2 ? HORIZONTAL : VERTICAL);
++  if ((s->children().front() == b) != first) {
++    s->removeChild(a);
++    s->removeChild(b);
++    s->addChild(first ? b : a);
++    s->addChild(first ? a : b);
++  }
++  s->setPosition(first ? percent : 100.0 - percent);
++  layout();
++  invalidate();
++}
++
++ui::Widget* MainWindow::shellPanel(int which)
++{
++  if (which == 0) return timelineSplitter();
++  if (which == 1) return timelinePlaceholder();
++  if (which == 2) return colorBarPlaceholder();
++  return workspacePlaceholder();
++}
++
+ } // namespace app
 diff --git a/src/app/ui/main_window.h b/src/app/ui/main_window.h
-index 9914ed6..476794f 100644
+index 9914ed6..e338259 100644
 --- a/src/app/ui/main_window.h
 +++ b/src/app/ui/main_window.h
-@@ -94,6 +94,8 @@ namespace app {
+@@ -94,6 +94,10 @@ namespace app {
      void onSaveLayout(ui::SaveLayoutEvent& ev) override;
      void onActiveViewChange();
  
 +  public:
 +    void applyShellPanels() { configureWorkspaceLayout(); }
++    void placeTimeline(int side, double percent);
++    ui::Widget* shellPanel(int which);
    private:
      DocumentView* getDocView();
      HomeView* getHomeView();
@@ -828,7 +929,7 @@ index c7c4a39..a18cab9 100644
        #else
        SDL_Rect empty{0, 0, 0, 0};
 diff --git a/src/she/sdl2/she.cpp b/src/she/sdl2/she.cpp
-index 7bec713..74f7415 100644
+index 7bec713..d352d8f 100644
 --- a/src/she/sdl2/she.cpp
 +++ b/src/she/sdl2/she.cpp
 @@ -62,7 +62,6 @@ extern "C" {
@@ -851,7 +952,7 @@ index 7bec713..74f7415 100644
 +// Kothyn: hands the turn back to the page. Any input wakes it at once.
 +EM_ASYNC_JS(void, page_turn, (int ms), {
 +  await new Promise(function(ok) {
-+    var t = setTimeout(fim, ms);
++    var t = setTimeout(fim, Module.dorme ? 1500 : ms);
 +    function fim() { clearTimeout(t); Module.acorda = null; ok(); }
 +    Module.acorda = fim;
 +  });
@@ -994,6 +1095,53 @@ index 7bec713..74f7415 100644
    #ifdef SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR
    SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
    #endif
+diff --git a/src/ui/window.cpp b/src/ui/window.cpp
+index 94b19cc..8e43951 100644
+--- a/src/ui/window.cpp
++++ b/src/ui/window.cpp
+@@ -227,12 +227,30 @@ void Window::moveWindow(const gfx::Rect& rect)
+   moveWindow(rect, true);
+ }
+ 
++// Kothyn: no window opens with a part outside of the screen.
++bool Window::keepOnScreen()
++{
++  if (m_isDesktop)
++    return false;
++  gfx::Rect m = Manager::getDefault()->bounds(), r = bounds();
++  int x = std::max(m.x, std::min(r.x, m.x2() - r.w));
++  int y = std::max(m.y, std::min(r.y, m.y2() - r.h));
++  if (x == r.x && y == r.y)
++    return false;
++  if (parent())
++    moveWindow(gfx::Rect(x, y, r.w, r.h));
++  else
++    positionWindow(x, y);
++  return true;
++}
++
+ void Window::openWindow()
+ {
+   if (!parent()) {
+     if (m_isAutoRemap)
+       centerWindow();
+ 
++    keepOnScreen();
+     Manager::getDefault()->_openWindow(this);
+   }
+ }
+diff --git a/src/ui/window.h b/src/ui/window.h
+index 0fa4537..86087cf 100644
+--- a/src/ui/window.h
++++ b/src/ui/window.h
+@@ -36,6 +36,7 @@ namespace ui {
+     void moveWindow(const gfx::Rect& rect);
+ 
+     void openWindow();
++    bool keepOnScreen();
+     void openWindowInForeground();
+     void closeWindow(Widget* closer);
+ 
 diff --git a/third_party/delta/Extension.hpp b/third_party/delta/Extension.hpp
 index 53cbfd9..20037b2 100644
 --- a/third_party/delta/Extension.hpp
