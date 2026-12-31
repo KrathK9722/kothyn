@@ -984,7 +984,11 @@ void Render::renderLayers(
     for (Layer* l : order)
       if (l->isGroup() && (static_cast<LayerImage*>(l)->opacity() != 255 ||
                            static_cast<LayerImage*>(l)->blendMode() != BlendMode::NORMAL)) special = true;
-  if (special) level = layer_levels(order);
+  bool clips = false;
+  if (render_transparent && !z && blendMode == BlendMode::UNSPECIFIED && depth < 16 &&
+      image->pixelFormat() != IMAGE_INDEXED && image->pixelFormat() != IMAGE_BITMAP)
+    for (Layer* l : order) if (l->isClipped() && !l->isGroup()) clips = true;
+  if (special || clips) level = layer_levels(order);
 
   for (size_t i=0; i<order.size(); ++i) {
     if (special) {
@@ -1012,6 +1016,45 @@ void Render::renderLayers(
               group->opacity(), group->blendMode(), Zoom(1, 1));
         }
         i = g;
+        continue;
+      }
+    }
+    if (clips && order[i]->isClipped() && !order[i]->isGroup() && !order[i]->isBackground()) {
+      // Korite: seen only where the layer (or group) below has something
+      int b = int(i)-1;
+      while (b >= 0 && level[b] == level[i] && order[b]->isClipped() && !order[b]->isGroup()) --b;
+      if (b >= 0 && level[b] == level[i]) {
+        int first = b;
+        if (order[b]->isGroup()) while (first > 0 && level[first-1] > level[b]) --first;
+        LayerImage* l = static_cast<LayerImage*>(order[i]);
+        ImageRef mask(Image::create(image->pixelFormat(), area.size.w, area.size.h));
+        ImageRef tmp(Image::create(image->pixelFormat(), area.size.w, area.size.h));
+        clear_image(mask.get(), 0);
+        clear_image(tmp.get(), 0);
+        gfx::Clip in(0, 0, area.srcBounds());
+        if (order[b]->isVisible())
+          renderLayers(LayerList(order.begin()+first, order.begin()+b+1), mask.get(), in, frame, zoom,
+                       compositeImage, true, true, blendMode, depth+1);
+        renderLayer(l, tmp.get(), in, frame, zoom, compositeImage, render_background, render_transparent, BlendMode::NORMAL);
+        int t;
+        bool rgb = (image->pixelFormat() == IMAGE_RGB);
+        for (int y=0; y<area.size.h; ++y)
+          for (int x=0; x<area.size.w; ++x) {
+            color_t c = tmp->getPixel(x, y), m = mask->getPixel(x, y);
+            if (rgb) {
+              int a = MUL_UN8(rgba_geta(c), rgba_geta(m), t);
+              tmp->putPixel(x, y, a ? rgba(rgba_getr(c), rgba_getg(c), rgba_getb(c), a): 0);
+            }
+            else {
+              int a = MUL_UN8(graya_geta(c), graya_geta(m), t);
+              tmp->putPixel(x, y, a ? graya(graya_getv(c), a): 0);
+            }
+          }
+        CompositeImageFunc f = get_image_composition(image->pixelFormat(), tmp->pixelFormat(), Zoom(1, 1));
+        if (f)
+          f(image, tmp.get(), m_sprite->palette(frame),
+            gfx::Clip(area.dst.x, area.dst.y, 0, 0, area.size.w, area.size.h),
+            255, l->blendMode(), Zoom(1, 1));
         continue;
       }
     }

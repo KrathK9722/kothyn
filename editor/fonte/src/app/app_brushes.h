@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -40,6 +41,9 @@ namespace app {
     bool isBrushSlotLocked(slot_id slot) const;
 
     base::Signal0<void> ItemsChange;
+
+    // Korite: writes the user brushes now (the app may never close).
+    void saveNow() const { save(userBrushesFilename()); }
 
   private:
     void load(const std::string& filename);

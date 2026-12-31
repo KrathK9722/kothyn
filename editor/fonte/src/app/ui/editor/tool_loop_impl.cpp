@@ -157,7 +157,16 @@ public:
     if (Preferences::instance().symmetryMode.enabled()) {
       int mode = (int)m_docPref.symmetry.mode();
 
-      if (mode & (int)app::gen::SymmetryMode::ROTATIONAL_180) {
+      if (mode & 64) {
+        // Korite: 64 | 128 if it's mirrored | slices << 8
+        // The middle of an odd size is the center of a pixel.
+        double x = m_docPref.symmetry.xAxis(), y = m_docPref.symmetry.yAxis();
+        if ((sprite()->width() & 1) && x == sprite()->width()/2) x += .5;
+        if ((sprite()->height() & 1) && y == sprite()->height()/2) y += .5;
+        m_symmetry.reset(new app::tools::RadialSymmetry(
+          std::max(2, std::min(64, mode >> 8)), (mode & 128) != 0, x, y));
+      }
+      else if (mode & (int)app::gen::SymmetryMode::ROTATIONAL_180) {
         // Rotational symmetry is exclusive: ignore any other bit that might
         // be set alongside it.
         m_symmetry.reset(new app::tools::Rotational180Symmetry(

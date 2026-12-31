@@ -1,15 +1,14 @@
 {
- "codigo": 43,
- "nome": "alpha 43",
- "apk": "apk/Kothyn-43.apk",
- "tamanho": 3985761,
- "sha256": "11f8bf6a9244d6574eb08936ccef2248df5eedbc0d6284090ae4b7397321ea0b",
+ "codigo": 44,
+ "nome": "alpha 44",
+ "apk": "apk/Kothyn-44.apk",
+ "tamanho": 4018589,
+ "sha256": "dd9c987286e38ad511f138f53e7c0c4cf90fab9c96f88316a1b64cfc8a576d49",
  "novidades": [
-  "Korite: botão de atalhos e alavanca, além dos toques com dois e três dedos",
-  "Linhas-guia retas e isométricas, com encaixe que liga e desliga",
-  "Gravação do desenho em vídeo",
-  "Segunda vista do desenho, em janelinha ou tela dividida",
-  "Telas novas para tamanho, grade, curva de cor, matriz, ruído e preferências, com tamanho à escolha",
-  "Comparar e enviar o projeto ao GitHub"
+  "Korite: trama (dithering), simetria com até 64 lados e pincéis guardados",
+  "Empurrar, inchar, encolher e girar pixels com o dedo",
+  "Cores usadas há pouco, gerador de tons, paletas do Lospec e paleta do projeto",
+  "Recorte pela camada de baixo, movimento pronto e Scale2x, 3x e 4x",
+  "Corrigido: a simetria nascia no canto, e pincéis próprios se perdiam ao fechar"
  ]
 }

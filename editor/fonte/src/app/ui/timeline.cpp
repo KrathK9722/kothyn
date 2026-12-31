@@ -1504,7 +1504,7 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
   }
   else {
     int level = (int(layerIdx) < int(m_levels.size()) ? MIN(m_levels[layerIdx], 8): 0);
-    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference());
+    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference() || layer->isClipped());
     bool hot = (hotlayer && m_hot.part == PART_LAYER_TEXT), clk = (clklayer && m_clk.part == PART_LAYER_TEXT);
     if (!level && !icon)
       drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(), is_active, hot, clk);
@@ -1524,6 +1524,12 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
       }
       else if (layer->isReference())
         g->drawRect(c, gfx::Rect(x, y-3*s, 7*s, 7*s));
+      else if (layer->isClipped()) {                       // Korite: arrow to the layer below
+        g->fillRect(c, gfx::Rect(x+1*s, y-3*s, 6*s, s));
+        g->fillRect(c, gfx::Rect(x+1*s, y-3*s, s, 6*s));
+        g->fillRect(c, gfx::Rect(x-1*s, y+1*s, 5*s, s));
+        g->fillRect(c, gfx::Rect(x, y+2*s, 3*s, s));
+      }
       gfx::Rect rc = bounds;
       int dx = (6*level + (icon ? 9: 0))*s;
       rc.x += dx;

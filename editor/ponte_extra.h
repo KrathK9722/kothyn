@@ -5,6 +5,16 @@
 #include "app/tiles.h"
 #include "app/util/create_cel_copy.h"
 #include "doc/primitives.h"
+#include "app/app.h"
+#include "app/app_brushes.h"
+#include "app/brush_slot.h"
+#include "app/tools/active_tool.h"
+#include "app/tools/ink.h"
+#include "app/tools/point_shape.h"
+#include "app/tools/tool_box.h"
+#include "app/ui/context_bar.h"
+#include "doc/brush.h"
+#include "doc/cels_range.h"
 #include "render/quantization.h"
 #include "render/render.h"
 #include "gfx/clip.h"
@@ -238,6 +248,14 @@ static bool acaoCamada(const std::string& q, int a, int b, const std::string& t)
       else r = bloco(de, a, b, z.second);
     }
     muda("Mover camada", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) { poeOrdem(s, tr, r); return true; });
+    return true;
+  }
+  if (q == "recorte") {
+    if (l->isBackground() || l->isGroup()) return true;
+    muda("Recorte pela camada de baixo", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+      poeOrdem(s, tr, o, [&](SpriteSwap::Lay& x, doc::Layer* y) { if (y == l) x.flags = b ? x.flags | int(doc::LayerFlags::Clip) : x.flags & ~int(doc::LayerFlags::Clip); });
+      return true;
+    });
     return true;
   }
   if (q == "referencia") {
@@ -1122,6 +1140,302 @@ EMSCRIPTEN_KEEPALIVE void ponte_pref(const char* qual, const char* valor) {
     else if (q == "pincel") g.editor.brushPreview(app::gen::BrushPreview(v));
     g.save();
     if (docAt()) update_screen_for_document(docAt());
+  });
+}
+
+// ---------- alpha 44: trama, empurrar pixels, Scale2x, movimento, cores e pincéis ----------
+EMSCRIPTEN_KEEPALIVE void ponte_trama(int n) { depois([n] { app::tools::dither_level = n; }); }
+EMSCRIPTEN_KEEPALIVE int ponte_trama_at() { return app::tools::dither_level; }
+}
+static struct { doc::ImageRef im; gfx::Rect r; std::vector<float> u, v; doc::CelData* d = nullptr; } EMP;
+static bool empAbre() {
+  auto e = UIContext::instance()->activeEditor();
+  auto d = docAt();
+  if (!e || !d || !d->sprite() || !e->layer() || !e->layer()->isImage() || e->layer()->isGroup() || e->layer()->isTilemap()) return false;
+  auto s = d->sprite();
+  auto c = e->layer()->cel(e->frame());
+  if (!c || !c->image()) return false;
+  auto sw = std::make_shared<SpriteSwap>();
+  sw->sprite = s->id();
+  sw->keep(c->data());
+  EMP.r = c->bounds().createUnion(s->bounds());
+  auto o = c->image();
+  EMP.im.reset(doc::Image::create(o->pixelFormat(), EMP.r.w, EMP.r.h));
+  EMP.im->setMaskColor(o->maskColor());
+  doc::clear_image(EMP.im.get(), o->pixelFormat() == doc::IMAGE_INDEXED ? o->maskColor() : 0);
+  doc::copy_image(EMP.im.get(), o, c->x() - EMP.r.x, c->y() - EMP.r.y);
+  EMP.u.assign(size_t(EMP.r.w) * EMP.r.h, 0.f);
+  EMP.v = EMP.u;
+  EMP.d = c->data();
+  c->data()->setImage(doc::ImageRef(doc::Image::createCopy(EMP.im.get())));
+  c->data()->setPosition(EMP.r.origin());
+  filtroAntes = sw;
+  filtroDoc = d;
+  return true;
+}
+extern "C" {
+// modo: 0 empurra, 1 incha, 2 encolhe, 3 gira, 4 volta ao que era. As medidas vêm em centésimos de pixel.
+EMSCRIPTEN_KEEPALIVE void ponte_empurra(int modo, int x100, int y100, int dx100, int dy100, int raio, int forca) {
+  depois([=] {
+    if (!pronto()) return;
+    if (!filtroAntes || filtroDoc != docAt()) { filtroVolta(); if (!empAbre()) return; }
+    auto d = docAt();
+    auto mask = d->isMaskVisible() ? d->mask() : nullptr;
+    int W = EMP.r.w, H = EMP.r.h;
+    float cx = x100 / 100.f - EMP.r.x, cy = y100 / 100.f - EMP.r.y, R = std::max(1, raio), F = forca / 100.f, dx = dx100 / 100.f, dy = dy100 / 100.f;
+    int x0 = std::max(0, int(cx - R)), x1 = std::min(W - 1, int(cx + R) + 1), y0 = std::max(0, int(cy - R)), y1 = std::min(H - 1, int(cy + R) + 1);
+    if (x0 > x1 || y0 > y1) return;
+    auto u0 = EMP.u, v0 = EMP.v;
+    auto im = EMP.d->image();
+    auto le = [&](const std::vector<float>& f, float x, float y) {          // entre vizinhos
+      x = std::max(0.f, std::min(W - 1.f, x)); y = std::max(0.f, std::min(H - 1.f, y));
+      int a = int(x), b = int(y), a1 = std::min(W - 1, a + 1), b1 = std::min(H - 1, b + 1);
+      float p = x - a, q = y - b;
+      return (f[b * W + a] * (1 - p) + f[b * W + a1] * p) * (1 - q) + (f[b1 * W + a] * (1 - p) + f[b1 * W + a1] * p) * q;
+    };
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x) {
+        float px = x + .5f - cx, py = y + .5f - cy, k = (px * px + py * py) / (R * R);
+        if (k >= 1 || (mask && !mask->containsPoint(x + EMP.r.x, y + EMP.r.y))) continue;
+        float w = (1 - k) * (1 - k) * F, sx = 0, sy = 0;
+        size_t i = size_t(y) * W + x;
+        if (modo == 0) { sx = dx * w; sy = dy * w; }
+        else if (modo == 1) { sx = px * w * .12f; sy = py * w * .12f; }
+        else if (modo == 2) { sx = -px * w * .14f; sy = -py * w * .14f; }
+        else if (modo == 3) { float a = w * .12f; sx = px - (px * std::cos(a) + py * std::sin(a)); sy = py - (-px * std::sin(a) + py * std::cos(a)); }
+        else { EMP.u[i] = u0[i] * (1 - w * .3f); EMP.v[i] = v0[i] * (1 - w * .3f); }
+        if (modo != 4) { EMP.u[i] = sx + le(u0, x - sx, y - sy); EMP.v[i] = sy + le(v0, x - sx, y - sy); }
+        int a = int(std::floor(x + .5f - EMP.u[i])), b = int(std::floor(y + .5f - EMP.v[i]));
+        im->putPixel(x, y, a < 0 || b < 0 || a >= W || b >= H ? (im->pixelFormat() == doc::IMAGE_INDEXED ? im->maskColor() : 0) : EMP.im->getPixel(a, b));
+      }
+    update_screen_for_document(d);
+  });
+}
+}
+static doc::ImageRef epx2(const doc::Image* a) {
+  int W = a->width(), H = a->height();
+  doc::ImageRef r(doc::Image::create(a->pixelFormat(), W * 2, H * 2));
+  r->setMaskColor(a->maskColor());
+  auto g = [&](int x, int y) { return a->getPixel(grampoA(x, W), grampoA(y, H)); };
+  for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+    auto P = g(x, y), A = g(x, y - 1), B = g(x + 1, y), C = g(x - 1, y), D = g(x, y + 1);
+    r->putPixel(x * 2, y * 2, C == A && C != D && A != B ? A : P);
+    r->putPixel(x * 2 + 1, y * 2, A == B && A != C && B != D ? B : P);
+    r->putPixel(x * 2, y * 2 + 1, D == C && D != B && C != A ? C : P);
+    r->putPixel(x * 2 + 1, y * 2 + 1, B == D && B != A && D != C ? D : P);
+  }
+  return r;
+}
+static doc::ImageRef epx3(const doc::Image* a) {
+  int W = a->width(), H = a->height();
+  doc::ImageRef r(doc::Image::create(a->pixelFormat(), W * 3, H * 3));
+  r->setMaskColor(a->maskColor());
+  auto g = [&](int x, int y) { return a->getPixel(grampoA(x, W), grampoA(y, H)); };
+  for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+    auto A = g(x - 1, y - 1), B = g(x, y - 1), C = g(x + 1, y - 1), D = g(x - 1, y), E = g(x, y), F = g(x + 1, y), G = g(x - 1, y + 1), K = g(x, y + 1), I = g(x + 1, y + 1);
+    doc::color_t o[9] = { E, E, E, E, E, E, E, E, E };
+    if (B != K && D != F) {
+      o[0] = D == B ? D : E; o[1] = (D == B && E != C) || (B == F && E != A) ? B : E; o[2] = B == F ? F : E;
+      o[3] = (D == B && E != G) || (D == K && E != A) ? D : E; o[5] = (B == F && E != I) || (K == F && E != C) ? F : E;
+      o[6] = D == K ? D : E; o[7] = (D == K && E != I) || (K == F && E != G) ? K : E; o[8] = K == F ? F : E;
+    }
+    for (int i = 0; i < 9; ++i) r->putPixel(x * 3 + i % 3, y * 3 + i / 3, o[i]);
+  }
+  return r;
+}
+// Movimento pronto: 0 onda de lado, 1 onda em pé, 2 balanço, 3 flutuar, 4 deslizar de lado, 5 deslizar em pé
+static doc::ImageRef mexe(const doc::Image* a, gfx::Point& pos, const gfx::Rect& s, int tipo, double amp, double comp, int i, int n) {
+  const double pi2 = 6.283185307179586, f = double(i) / n;
+  int m = tipo < 4 ? int(std::ceil(std::abs(amp))) : 0;
+  gfx::Rect c(pos.x, pos.y, a->width(), a->height()), r = tipo < 4 ? gfx::Rect(c.x - m, c.y - m, c.w + 2 * m, c.h + 2 * m) : s;
+  doc::color_t z = a->pixelFormat() == doc::IMAGE_INDEXED ? a->maskColor() : 0;
+  doc::ImageRef o(doc::Image::create(a->pixelFormat(), r.w, r.h));
+  o->setMaskColor(a->maskColor());
+  auto roda = [](int v, int t) { v %= t; return v < 0 ? v + t : v; };
+  for (int y = 0; y < r.h; ++y) for (int x = 0; x < r.w; ++x) {
+    int X = x + r.x, Y = y + r.y;
+    if (tipo == 0) X -= int(std::lround(amp * std::sin(pi2 * ((Y - c.y) / comp - f))));
+    else if (tipo == 1) Y -= int(std::lround(amp * std::sin(pi2 * ((X - c.x) / comp - f))));
+    else if (tipo == 2) X -= int(std::lround(amp * std::sin(pi2 * f) * (c.y + c.h - 1 - Y) / std::max(1, c.h - 1)));
+    else if (tipo == 3) Y -= int(std::lround(amp * std::sin(pi2 * f)));
+    else if (tipo == 4) X = s.x + roda(X - s.x - int(std::lround(s.w * amp * f)), s.w);
+    else Y = s.y + roda(Y - s.y - int(std::lround(s.h * amp * f)), s.h);
+    o->putPixel(x, y, c.contains(gfx::Point(X, Y)) ? a->getPixel(X - c.x, Y - c.y) : z);
+  }
+  pos = r.origin();
+  return o;
+}
+extern "C" {
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_mexe(int tipo, int amp10, int comp, int i, int n) {
+  static std::vector<uint8_t> px;
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  auto s = e ? e->sprite() : nullptr;
+  auto c = s && e->layer() && e->layer()->isImage() ? e->layer()->cel(e->frame()) : nullptr;
+  if (!c || !c->image()) return nullptr;
+  auto pos = c->position();
+  auto im = mexe(c->image(), pos, s->bounds(), tipo, amp10 / 10., std::max(1, comp), i, std::max(1, n));
+  px.assign(size_t(s->width()) * s->height() * 4, 0);
+  for (int y = 0; y < s->height(); ++y) for (int x = 0; x < s->width(); ++x) {
+    int u = x - pos.x, v = y - pos.y;
+    if (u < 0 || v < 0 || u >= im->width() || v >= im->height()) continue;
+    auto q = rgbaDe(s, im.get(), u, v);
+    size_t k = (size_t(y) * s->width() + x) * 4;
+    px[k] = doc::rgba_getr(q); px[k + 1] = doc::rgba_getg(q); px[k + 2] = doc::rgba_getb(q); px[k + 3] = doc::rgba_geta(q);
+  }
+  return px.data();
+}
+// Cores diferentes no desenho todo e quantos pixels cada uma tem: "rrggbb:n,..."
+EMSCRIPTEN_KEEPALIVE const char* ponte_cores() {
+  auto d = docAt();
+  if (!d || !d->sprite()) return da("");
+  auto s = d->sprite();
+  std::map<unsigned, int> m;
+  for (auto c : s->uniqueCels()) {
+    if (!c->image() || c->layer()->isReference()) continue;
+    auto im = c->image();
+    for (int y = 0; y < im->height(); ++y) for (int x = 0; x < im->width(); ++x) {
+      auto q = rgbaDe(s, im, x, y);
+      if (doc::rgba_geta(q)) { if (m.size() < 4096 || m.count(q & 0xffffff)) ++m[q & 0xffffff]; }
+    }
+  }
+  std::vector<std::pair<int, unsigned>> v;
+  for (auto& x : m) v.push_back({ -x.second, x.first });
+  std::sort(v.begin(), v.end());
+  std::string o;
+  char b[32];
+  for (auto& x : v) { snprintf(b, sizeof b, "%s%02x%02x%02x:%d", o.empty() ? "" : ",", x.second & 255, x.second >> 8 & 255, x.second >> 16 & 255, -x.first); o += b; }
+  return da(o);
+}
+// op: epx (a = 2, 3 ou 4), mexe ("tipo,amp10,comp,n"), paleta (a = 1 junta à de agora)
+EMSCRIPTEN_KEEPALIVE void ponte_mesa(const char* op, int a, const char* txt) {
+  std::string q = op, t = txt ? txt : "";
+  depois([=] {
+    auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+    if (!e || !docAt() || !docAt()->sprite()) return;
+    if (e->isPlaying()) e->stop();
+    if (q == "epx") muda("Scale2x", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      std::vector<std::shared_ptr<doc::Cel>> cs;
+      for (auto c : s->uniqueCels()) cs.push_back(c);
+      for (auto c : cs) if (c->layer() && c->layer()->isTilemap()) return false;
+      for (auto c : cs) {
+        api.setCelPosition(s, c, c->x() * a, c->y() * a);
+        if (!c->image()) continue;
+        auto n = a == 3 ? epx3(c->image()) : epx2(c->image());
+        if (a == 4) n = epx2(n.get());
+        api.replaceImage(s, c->imageRef(), n);
+      }
+      docAt()->setMaskVisible(false);
+      api.setSpriteSize(s, s->width() * a, s->height() * a);
+      return true;
+    });
+    else if (q == "mexe") muda("Movimento", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      auto v = numeros(t);
+      auto l = dynamic_cast<doc::LayerImage*>(e->layer());
+      if (v.size() != 4 || !l || l->isBackground() || l->isGroup() || l->isTilemap() || !l->isEditable()) return false;
+      int f0 = e->frame(), n = std::max(2, std::min(120, v[3]));
+      auto c = l->cel(f0);
+      if (!c || !c->image()) return false;
+      doc::ImageRef src(doc::Image::createCopy(c->image()));
+      auto p0 = c->position();
+      int op_ = c->opacity();
+      while (s->totalFrames() < f0 + n) api.addFrame(s, s->totalFrames());
+      for (int i = 0; i < n; ++i) {
+        auto p = p0;
+        auto im = mexe(src.get(), p, s->bounds(), v[0], v[1] / 10., std::max(1, v[2]), i, n);
+        if (l->cel(f0 + i)) api.clearCel(l, f0 + i);
+        auto novo = std::make_shared<doc::Cel>(doc::frame_t(f0 + i), im);
+        novo->setPosition(p);
+        novo->setOpacity(op_);
+        api.addCel(l, novo);
+      }
+      return true;
+    });
+    else if (q == "assa") muda("Juntar recorte", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {   // corta de vez antes de juntar
+      auto l = e->layer();
+      auto o = ordemDe(s);
+      int i = 0, n = int(o.size());
+      while (i < n && o[i].first != l) ++i;
+      if (i >= n || !l->isClipped() || !l->isEditable()) return false;
+      int b = i - 1;
+      while (b >= 0 && o[b].second == o[i].second && o[b].first->isClipped() && !o[b].first->isGroup()) --b;
+      auto sw = std::make_shared<SpriteSwap>();
+      sw->sprite = s->id();
+      if (b >= 0 && o[b].second == o[i].second && !o[b].first->isGroup()) for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
+        auto c = l->cel(f), k = o[b].first->cel(f);
+        if (!c || !c->image()) continue;
+        doc::ImageRef im(doc::Image::createCopy(c->image()));
+        for (int y = 0; y < im->height(); ++y) for (int x = 0; x < im->width(); ++x) {
+          int u = c->x() + x - (k ? k->x() : 0), v = c->y() + y - (k ? k->y() : 0);
+          int a = k && k->image() && u >= 0 && v >= 0 && u < k->image()->width() && v < k->image()->height() ? doc::rgba_geta(rgbaDe(s, k->image(), u, v)) : 0;
+          if (o[b].first->isBackground()) a = 255;
+          auto p = im->getPixel(x, y);
+          if (!a) im->putPixel(x, y, im->pixelFormat() == doc::IMAGE_INDEXED ? im->maskColor() : 0);
+          else if (a < 255 && im->pixelFormat() == doc::IMAGE_RGB) im->putPixel(x, y, doc::rgba(doc::rgba_getr(p), doc::rgba_getg(p), doc::rgba_getb(p), doc::rgba_geta(p) * a / 255));
+        }
+        sw->keep(c->data());
+        c->data()->setImage(im);
+      }
+      sw->keepLayers(s);
+      l->setFlags(doc::LayerFlags(int(l->flags()) & ~int(doc::LayerFlags::Clip)));
+      tr.execute(new cmd::SwapSprite(sw));
+      return true;
+    });
+    else if (q == "paleta") muda("Paleta", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      auto pp = doc::Palette::create(a ? s->palette(e->frame())->size() : 0);
+      auto& p = *pp;
+      p.setFrame(e->frame());
+      if (a) s->palette(e->frame())->copyColorsTo(p);
+      std::vector<doc::color_t> v;
+      for (auto& x : corta(t, ',')) if (x.size() == 7) { auto c = corDe(x); v.push_back(doc::rgba(c.getRed(), c.getGreen(), c.getBlue(), 255)); }
+      int n = p.size();
+      p.resize(std::min(256, n + int(v.size())));
+      for (size_t i = 0; i < v.size() && n + int(i) < p.size(); ++i) p.setEntry(n + i, v[i]);
+      if (p.size() < 1) return false;
+      api.setPalette(s, e->frame(), &p);
+      return true;
+    });
+    if (docAt()) { set_current_palette(docAt()->sprite()->palette(e->frame()), true); update_screen_for_document(docAt()); }
+  });
+}
+EMSCRIPTEN_KEEPALIVE const char* ponte_pinceis() {
+  std::string o = "[";
+  if (pronto()) {
+    int i = 0;
+    for (auto& b : App::instance()->brushes().getBrushSlots()) {
+      ++i;
+      if (b.isEmpty() || !b.brush()) continue;
+      auto r = b.brush();
+      auto im = r->image();
+      if (!im) continue;
+      if (o.size() > 1) o += ',';
+      int w = std::min(im->width(), 48), h = std::min(im->height(), 48);
+      o += "{\"s\":" + std::to_string(i) + ",\"t\":" + std::to_string(int(r->type())) + ",\"w\":" + std::to_string(im->width()) + ",\"h\":" + std::to_string(im->height()) + ",\"p\":\"";
+      static const char* X = "0123456789abcdef";
+      for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) {
+        auto q = im->getPixel(x, y);
+        doc::color_t c = im->pixelFormat() == doc::IMAGE_RGB ? q : im->pixelFormat() == doc::IMAGE_GRAYSCALE ? doc::rgba(doc::graya_getv(q), doc::graya_getv(q), doc::graya_getv(q), doc::graya_geta(q)) : im->pixelFormat() == doc::IMAGE_INDEXED ? (q == im->maskColor() || !docAt() ? 0 : docAt()->sprite()->palette(0)->getEntry(q)) : (q ? doc::rgba(255, 255, 255, 255) : 0);
+        for (int k = 0; k < 4; ++k) { int v = c >> (k * 8) & 255; o += X[v >> 4]; o += X[v & 15]; }
+      }
+      o += "\"}";
+    }
+  }
+  return da(o + "]");
+}
+// op 0 usa, 1 apaga, 2 guarda o pincel de agora
+EMSCRIPTEN_KEEPALIVE void ponte_pincel(int op, int slot) {
+  depois([=] {
+    if (!pronto()) return;
+    auto& b = App::instance()->brushes();
+    auto cb = App::instance()->contextBar();
+    if (op == 0 && b.hasBrushSlot(slot)) {
+      if (App::instance()->activeTool()->getInk(0)->isSelection()) App::instance()->activeToolManager()->setSelectedTool(App::instance()->toolBox()->getToolById(app::tools::WellKnownTools::Pencil));
+      cb->setActiveBrushBySlot(slot);
+    }
+    else if (op == 1) b.removeBrushSlot(slot);
+    else if (op == 2) {
+      auto r = cb->activeBrush();
+      if (r) b.addBrushSlot(BrushSlot(BrushSlot::Flags(int(BrushSlot::Flags::BrushType) | int(BrushSlot::Flags::BrushSize) | int(BrushSlot::Flags::BrushAngle)), doc::BrushRef(new doc::Brush(*r))));
+    }
   });
 }
 }

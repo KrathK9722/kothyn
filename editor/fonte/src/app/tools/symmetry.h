@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2015       David Capello
 // LibreSprite | Copyright (C) 2021-2026  LibreSprite contributors
 //
@@ -99,6 +100,20 @@ namespace app {
     private:
       int m_flags;
       int m_x, m_y;
+    };
+
+    // Korite: any number of slices around a point, with or without mirror.
+    class RadialSymmetry : public Symmetry {
+    public:
+      RadialSymmetry(int n, bool mirror, double x, double y) : m_n(n), m_mirror(mirror), m_x(x), m_y(y) { }
+      void generateStrokes(const Stroke& mainStroke, Strokes& strokes,
+                           ToolLoop* loop) override;
+    private:
+      int m_n;
+      bool m_mirror;
+      double m_x, m_y;
+      bool m_has = false;
+      gfx::Point m_last;
     };
 
   } // namespace tools

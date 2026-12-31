@@ -653,7 +653,8 @@ void Editor::drawSpriteUnclippedRect(ui::Graphics* g, const gfx::Rect& _rc)
       (m_flags & Editor::kShowSymmetryLine) &&
       Preferences::instance().symmetryMode.enabled()) {
 
-    auto symmetryMode = (int)m_docPref.symmetry.mode();
+    int symmetryMode = (int)m_docPref.symmetry.mode();
+    if (symmetryMode & 64) symmetryMode = (int)app::gen::SymmetryMode::ROTATIONAL_180; // Korite: radial
     int x = m_docPref.symmetry.xAxis();
     int y = m_docPref.symmetry.yAxis();
     gfx::Point origin(spriteRect.x + m_zoom.apply(x), spriteRect.y + m_zoom.apply(y));

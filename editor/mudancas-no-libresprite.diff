@@ -1,3 +1,17 @@
+diff --git a/src/app/app_brushes.h b/src/app/app_brushes.h
+index 226174e..8cbe3df 100644
+--- a/src/app/app_brushes.h
++++ b/src/app/app_brushes.h
+@@ -41,6 +41,9 @@ namespace app {
+ 
+     base::Signal0<void> ItemsChange;
+ 
++    // Korite: writes the user brushes now (the app may never close).
++    void saveNow() const { save(userBrushesFilename()); }
++
+   private:
+     void load(const std::string& filename);
+     void save(const std::string& filename) const;
 diff --git a/src/app/cmd/add_layer.cpp b/src/app/cmd/add_layer.cpp
 index 3d9241f..4c273af 100644
 --- a/src/app/cmd/add_layer.cpp
@@ -2683,6 +2697,78 @@ index 0000000..64fa5e1
 +  }
 +
 +} // namespace app
+diff --git a/src/app/tools/point_shape.cpp b/src/app/tools/point_shape.cpp
+index ab49291..ceebf05 100644
+--- a/src/app/tools/point_shape.cpp
++++ b/src/app/tools/point_shape.cpp
+@@ -22,6 +22,23 @@ namespace tools {
+ using namespace doc;
+ using namespace filters;
+ 
++int dither_level = 0;
++
++// Paints only some pixels of the line, following an ordered 4x4 pattern
++// fixed to the sprite.
++static void dither_hline(int x1, int y, int x2, ToolLoop* loop)
++{
++  if (dither_level <= 0 || dither_level >= 16) {
++    loop->getInk()->inkHline(x1, y, x2, loop);
++    return;
++  }
++  static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
++  gfx::Point o = (loop->getInk()->needsCelCoordinates() ? loop->getCelOrigin(): gfx::Point(0, 0));
++  for (int x=x1; x<=x2; ++x)
++    if (bayer[(y+o.y) & 3][(x+o.x) & 3] < dither_level)
++      loop->getInk()->inkHline(x, y, x, loop);
++}
++
+ void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
+ {
+   TiledMode tiledMode = loop->getTiledMode();
+@@ -52,16 +69,16 @@ void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
+     size = loop->getDstImage()->width();      // size = image width
+     w = x2-x1+1;
+     if (w >= size)
+-      loop->getInk()->inkHline(0, y, size-1, loop);
++      dither_hline(0, y, size-1, loop);
+     else {
+       x = x1;
+       x = wrap_value(x, size);
+ 
+       if (x+w-1 <= size-1)
+-        loop->getInk()->inkHline(x, y, x+w-1, loop);
++        dither_hline(x, y, x+w-1, loop);
+       else {
+-        loop->getInk()->inkHline(x, y, size-1, loop);
+-        loop->getInk()->inkHline(0, y, w-(size-x)-1, loop);
++        dither_hline(x, y, size-1, loop);
++        dither_hline(0, y, w-(size-x)-1, loop);
+       }
+     }
+   }
+@@ -76,7 +93,7 @@ void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
+     if (x2-x1+1 < 1)
+       return;
+ 
+-    loop->getInk()->inkHline(x1, y, x2, loop);
++    dither_hline(x1, y, x2, loop);
+   }
+ }
+ 
+diff --git a/src/app/tools/point_shape.h b/src/app/tools/point_shape.h
+index 6eb201e..f6843e8 100644
+--- a/src/app/tools/point_shape.h
++++ b/src/app/tools/point_shape.h
+@@ -14,6 +14,9 @@ namespace app {
+     class ToolLoop;
+ 
+     // Converts a point to a shape to be drawn
++    // Korite: 0 paints everything, 1 to 15 paints that many pixels of each 16.
++    extern int dither_level;
++
+     class PointShape {
+     public:
+       virtual ~PointShape() { }
 diff --git a/src/app/tools/stroke.h b/src/app/tools/stroke.h
 index 6e865fe..58f3cf9 100644
 --- a/src/app/tools/stroke.h
@@ -2696,6 +2782,89 @@ index 6e865fe..58f3cf9 100644
  #include "gfx/point.h"
  #include "gfx/rect.h"
  
+diff --git a/src/app/tools/symmetry.cpp b/src/app/tools/symmetry.cpp
+index d1bb43b..482c14c 100644
+--- a/src/app/tools/symmetry.cpp
++++ b/src/app/tools/symmetry.cpp
+@@ -16,6 +16,8 @@
+ #include "app/tools/tool_loop.h"
+ #include "doc/brush.h"
+ 
++#include <cmath>
++
+ namespace app {
+ namespace tools {
+ 
+@@ -136,5 +138,45 @@ void CompositeSymmetry::generateStrokes(const Stroke& mainStroke, Strokes& strok
+   }
+ }
+ 
++void RadialSymmetry::generateStrokes(const Stroke& mainStroke, Strokes& strokes,
++                                     ToolLoop* loop)
++{
++  strokes.push_back(mainStroke);
++
++  // Pixel centers are used with odd brushes, so the center stays at the axis.
++  double ax = (loop->getBrush()->bounds().w % 2)*.5, ay = (loop->getBrush()->bounds().h % 2)*.5;
++  auto turn = [&](double x, double y, int k, bool mirror) {
++    double a = 6.283185307179586*k/m_n, u = x+ax-m_x, v = y+ay-m_y;
++    if (mirror) u = -u;
++    return gfx::Point(int(std::floor(m_x + u*std::cos(a) - v*std::sin(a) - ax + .5)),
++                      int(std::floor(m_y + u*std::sin(a) + v*std::cos(a) - ay + .5)));
++  };
++  bool one = (mainStroke.size() == 1);
++  gfx::Point p1(0, 0);
++  if (one) p1 = gfx::Point(mainStroke[0].x, mainStroke[0].y);
++  // Two neighbors can be one pixel apart after the turn: fills the gap.
++  bool join = (one && m_has && std::abs(p1.x-m_last.x) <= 1 && std::abs(p1.y-m_last.y) <= 1);
++
++  for (int m=0; m<=(m_mirror ? 1: 0); ++m) {
++    for (int k=(m ? 0: 1); k<m_n; ++k) {
++      Stroke s;
++      for (const auto& pt : mainStroke) {
++        gfx::Point p = turn(pt.x, pt.y, k, m != 0);
++        s.addPoint({p.x, p.y, pt.pressure});
++      }
++      strokes.push_back(s);
++      if (join) {
++        gfx::Point a = turn(m_last.x, m_last.y, k, m != 0), b = turn(p1.x, p1.y, k, m != 0);
++        if (std::abs(a.x-b.x) > 1 || std::abs(a.y-b.y) > 1) {
++          Stroke g;
++          g.addPoint({int(std::floor((a.x+b.x)/2.0)), int(std::floor((a.y+b.y)/2.0)), mainStroke[0].pressure});
++          strokes.push_back(g);
++        }
++      }
++    }
++  }
++  if (one) { m_last = p1; m_has = true; }
++}
++
+ } // namespace tools
+ } // namespace app
+diff --git a/src/app/tools/symmetry.h b/src/app/tools/symmetry.h
+index 8564290..cefd67b 100644
+--- a/src/app/tools/symmetry.h
++++ b/src/app/tools/symmetry.h
+@@ -101,5 +101,19 @@ namespace app {
+       int m_x, m_y;
+     };
+ 
++    // Korite: any number of slices around a point, with or without mirror.
++    class RadialSymmetry : public Symmetry {
++    public:
++      RadialSymmetry(int n, bool mirror, double x, double y) : m_n(n), m_mirror(mirror), m_x(x), m_y(y) { }
++      void generateStrokes(const Stroke& mainStroke, Strokes& strokes,
++                           ToolLoop* loop) override;
++    private:
++      int m_n;
++      bool m_mirror;
++      double m_x, m_y;
++      bool m_has = false;
++      gfx::Point m_last;
++    };
++
+   } // namespace tools
+ } // namespace app
 diff --git a/src/app/transaction.cpp b/src/app/transaction.cpp
 index a52b9e1..7658b95 100644
 --- a/src/app/transaction.cpp
@@ -2762,7 +2931,7 @@ index 1a21d13..c762943 100644
    , m_entry(new CommmandEntry)
  {
 diff --git a/src/app/ui/editor/editor.cpp b/src/app/ui/editor/editor.cpp
-index 6452957..4c69fff 100644
+index 6452957..51362b7 100644
 --- a/src/app/ui/editor/editor.cpp
 +++ b/src/app/ui/editor/editor.cpp
 @@ -471,6 +471,7 @@ void Editor::drawOneSpriteUnclippedRect(ui::Graphics* g, const gfx::Rect& sprite
@@ -2773,7 +2942,17 @@ index 6452957..4c69fff 100644
  
      if ((m_flags & kShowOnionskin) == kShowOnionskin) {
        if (m_docPref.onionskin.active()) {
-@@ -914,6 +915,10 @@ void Editor::flashCurrentLayer()
+@@ -651,7 +652,8 @@ void Editor::drawSpriteUnclippedRect(ui::Graphics* g, const gfx::Rect& _rc)
+       (m_flags & Editor::kShowSymmetryLine) &&
+       Preferences::instance().symmetryMode.enabled()) {
+ 
+-    auto symmetryMode = (int)m_docPref.symmetry.mode();
++    int symmetryMode = (int)m_docPref.symmetry.mode();
++    if (symmetryMode & 64) symmetryMode = (int)app::gen::SymmetryMode::ROTATIONAL_180; // Korite: radial
+     int x = m_docPref.symmetry.xAxis();
+     int y = m_docPref.symmetry.yAxis();
+     gfx::Point origin(spriteRect.x + m_zoom.apply(x), spriteRect.y + m_zoom.apply(y));
+@@ -914,6 +916,10 @@ void Editor::flashCurrentLayer()
  
  gfx::Point Editor::autoScroll(MouseMessage* msg, AutoScroll dir)
  {
@@ -2821,7 +3000,7 @@ index aee3db1..f613536 100644
              atEnd = (!m_pingPongForward &&
                       frame == tag->fromFrame());
 diff --git a/src/app/ui/editor/standby_state.cpp b/src/app/ui/editor/standby_state.cpp
-index 96fa531..f9c29e1 100644
+index 96fa531..13f9cd7 100644
 --- a/src/app/ui/editor/standby_state.cpp
 +++ b/src/app/ui/editor/standby_state.cpp
 @@ -210,11 +210,11 @@ bool StandbyState::onMouseDown(Editor* editor, MouseMessage* msg)
@@ -2870,11 +3049,37 @@ index 96fa531..f9c29e1 100644
      editor->showMouseCursor(kForbiddenCursor);
    }
  }
+@@ -755,6 +755,7 @@ bool StandbyState::Decorator::getSymmetryHandles(Editor* editor, SymmetryHandles
+ 
+     if (mode == (int)app::gen::SymmetryMode::NONE)
+       return false;
++    if (mode & 64) mode = (int)app::gen::SymmetryMode::ROTATIONAL_180; // Korite: radial
+ 
+     gfx::Rect spriteBounds = editor->sprite()->bounds();
+     gfx::Rect editorViewport = View::getView(editor)->viewportBounds();
 diff --git a/src/app/ui/editor/tool_loop_impl.cpp b/src/app/ui/editor/tool_loop_impl.cpp
-index 137ed44..260d268 100644
+index 137ed44..91d015d 100644
 --- a/src/app/ui/editor/tool_loop_impl.cpp
 +++ b/src/app/ui/editor/tool_loop_impl.cpp
-@@ -502,18 +502,18 @@ tools::ToolLoop* create_tool_loop(Editor* editor, Context* context)
+@@ -156,7 +156,16 @@ public:
+     if (Preferences::instance().symmetryMode.enabled()) {
+       int mode = (int)m_docPref.symmetry.mode();
+ 
+-      if (mode & (int)app::gen::SymmetryMode::ROTATIONAL_180) {
++      if (mode & 64) {
++        // Korite: 64 | 128 if it's mirrored | slices << 8
++        // The middle of an odd size is the center of a pixel.
++        double x = m_docPref.symmetry.xAxis(), y = m_docPref.symmetry.yAxis();
++        if ((sprite()->width() & 1) && x == sprite()->width()/2) x += .5;
++        if ((sprite()->height() & 1) && y == sprite()->height()/2) y += .5;
++        m_symmetry.reset(new app::tools::RadialSymmetry(
++          std::max(2, std::min(64, mode >> 8)), (mode & 128) != 0, x, y));
++      }
++      else if (mode & (int)app::gen::SymmetryMode::ROTATIONAL_180) {
+         // Rotational symmetry is exclusive: ignore any other bit that might
+         // be set alongside it.
+         m_symmetry.reset(new app::tools::Rotational180Symmetry(
+@@ -502,18 +511,18 @@ tools::ToolLoop* create_tool_loop(Editor* editor, Context* context)
      layer = editor->layer();
      if (!layer) {
        StatusBar::instance()->showTip(
@@ -2998,7 +3203,7 @@ index 9914ed6..e338259 100644
      DocumentView* getDocView();
      HomeView* getHomeView();
 diff --git a/src/app/ui/timeline.cpp b/src/app/ui/timeline.cpp
-index d6008d9..d4b976c 100644
+index d6008d9..a0afcba 100644
 --- a/src/app/ui/timeline.cpp
 +++ b/src/app/ui/timeline.cpp
 @@ -56,7 +56,8 @@
@@ -3202,7 +3407,7 @@ index d6008d9..d4b976c 100644
      is_active,
      (hotlayer && m_hot.part == PART_LAYER_PADLOCK_ICON),
      (clklayer && m_clk.part == PART_LAYER_PADLOCK_ICON));
-@@ -1433,10 +1502,33 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
+@@ -1433,10 +1502,39 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
               (clklayer && m_clk.part == PART_LAYER_TEXT));
    }
    else {
@@ -3211,7 +3416,7 @@ index d6008d9..d4b976c 100644
 -             (hotlayer && m_hot.part == PART_LAYER_TEXT),
 -             (clklayer && m_clk.part == PART_LAYER_TEXT));
 +    int level = (int(layerIdx) < int(m_levels.size()) ? MIN(m_levels[layerIdx], 8): 0);
-+    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference());
++    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference() || layer->isClipped());
 +    bool hot = (hotlayer && m_hot.part == PART_LAYER_TEXT), clk = (clklayer && m_clk.part == PART_LAYER_TEXT);
 +    if (!level && !icon)
 +      drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(), is_active, hot, clk);
@@ -3231,6 +3436,12 @@ index d6008d9..d4b976c 100644
 +      }
 +      else if (layer->isReference())
 +        g->drawRect(c, gfx::Rect(x, y-3*s, 7*s, 7*s));
++      else if (layer->isClipped()) {                       // Korite: arrow to the layer below
++        g->fillRect(c, gfx::Rect(x+1*s, y-3*s, 6*s, s));
++        g->fillRect(c, gfx::Rect(x+1*s, y-3*s, s, 6*s));
++        g->fillRect(c, gfx::Rect(x-1*s, y+1*s, 5*s, s));
++        g->fillRect(c, gfx::Rect(x, y+2*s, 3*s, s));
++      }
 +      gfx::Rect rc = bounds;
 +      int dx = (6*level + (icon ? 9: 0))*s;
 +      rc.x += dx;
@@ -3240,7 +3451,7 @@ index d6008d9..d4b976c 100644
    }
  
    if (layer->isBackground()) {
-@@ -1526,6 +1618,18 @@ void Timeline::drawCel(ui::Graphics* g, LayerIndex layerIndex, frame_t frame, Ce
+@@ -1526,6 +1624,18 @@ void Timeline::drawCel(ui::Graphics* g, LayerIndex layerIndex, frame_t frame, Ce
      else
        style = styles.timelineKeyframe();
    }
@@ -3259,7 +3470,7 @@ index d6008d9..d4b976c 100644
    drawPart(g, bounds, NULL, style, is_active, is_hover);
  
    // Draw decorators to link the activeCel with its links.
-@@ -1533,6 +1637,45 @@ void Timeline::drawCel(ui::Graphics* g, LayerIndex layerIndex, frame_t frame, Ce
+@@ -1533,6 +1643,45 @@ void Timeline::drawCel(ui::Graphics* g, LayerIndex layerIndex, frame_t frame, Ce
      drawCelLinkDecorators(g, bounds, cel, frame, is_active, is_hover, data);
  }
  
@@ -3305,7 +3516,7 @@ index d6008d9..d4b976c 100644
  void Timeline::drawCelLinkDecorators(ui::Graphics* g, const gfx::Rect& bounds,
                                       Cel* cel, frame_t frame, bool is_active, bool is_hover,
                                       DrawCelData* data)
-@@ -1802,9 +1945,12 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1802,9 +1951,12 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
      case PART_HEADER_ONIONSKIN:
        return gfx::Rect(bounds.x + FRMSIZE*4, bounds.y + y, FRMSIZE, HDRSIZE);
  
@@ -3320,7 +3531,7 @@ index d6008d9..d4b976c 100644
  
      case PART_HEADER_FRAME:
        return gfx::Rect(
-@@ -1821,7 +1967,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1821,7 +1973,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
      case PART_LAYER:
        if (validLayer(hit.layer)) {
          return gfx::Rect(bounds.x,
@@ -3329,7 +3540,7 @@ index d6008d9..d4b976c 100644
            m_separator_x, LAYSIZE);
        }
        break;
-@@ -1829,7 +1975,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1829,7 +1981,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
      case PART_LAYER_EYE_ICON:
        if (validLayer(hit.layer)) {
          return gfx::Rect(bounds.x,
@@ -3338,7 +3549,7 @@ index d6008d9..d4b976c 100644
            FRMSIZE, LAYSIZE);
        }
        break;
-@@ -1837,7 +1983,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1837,7 +1989,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
      case PART_LAYER_PADLOCK_ICON:
        if (validLayer(hit.layer)) {
          return gfx::Rect(bounds.x + FRMSIZE,
@@ -3347,7 +3558,7 @@ index d6008d9..d4b976c 100644
            FRMSIZE, LAYSIZE);
        }
        break;
-@@ -1845,7 +1991,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1845,7 +1997,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
      case PART_LAYER_CONTINUOUS_ICON:
        if (validLayer(hit.layer)) {
          return gfx::Rect(bounds.x + 2*FRMSIZE,
@@ -3356,7 +3567,7 @@ index d6008d9..d4b976c 100644
            FRMSIZE, LAYSIZE);
        }
        break;
-@@ -1854,7 +2000,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1854,7 +2006,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
        if (validLayer(hit.layer)) {
          int x = FRMSIZE*3;
          return gfx::Rect(bounds.x + x,
@@ -3365,7 +3576,7 @@ index d6008d9..d4b976c 100644
            m_separator_x - x, LAYSIZE);
        }
        break;
-@@ -1863,7 +2009,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+@@ -1863,7 +2015,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
        if (validLayer(hit.layer) && hit.frame >= frame_t(0)) {
          return gfx::Rect(
            bounds.x + m_separator_x + m_separator_w - 1 + FRMSIZE*hit.frame - viewScroll().x,
@@ -3374,7 +3585,7 @@ index d6008d9..d4b976c 100644
            FRMSIZE, LAYSIZE);
        }
        break;
-@@ -1942,9 +2088,55 @@ void Timeline::regenerateLayers()
+@@ -1942,9 +2094,55 @@ void Timeline::regenerateLayers()
    for (size_t c=0; c<nlayers; c++)
      m_layers[c] = m_sprite->indexToLayer(LayerIndex(c));
  
@@ -3430,7 +3641,7 @@ index d6008d9..d4b976c 100644
  void Timeline::updateScrollBars()
  {
    gfx::Rect rc = bounds();
-@@ -1980,7 +2172,7 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
+@@ -1980,7 +2178,7 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
      gfx::Point scroll = viewScroll();
      int top = topHeight();
  
@@ -3439,7 +3650,7 @@ index d6008d9..d4b976c 100644
        (mousePos.y
          - top
          - HDRSIZE
-@@ -2040,6 +2232,8 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
+@@ -2040,6 +2238,8 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
            hit.part = PART_HEADER_GEAR;
          else if (getPartBounds(Hit(PART_HEADER_ONIONSKIN)).contains(mousePos))
            hit.part = PART_HEADER_ONIONSKIN;
@@ -3448,7 +3659,7 @@ index d6008d9..d4b976c 100644
          else if (getPartBounds(Hit(PART_HEADER_LAYER)).contains(mousePos))
            hit.part = PART_HEADER_LAYER;
        }
-@@ -2103,7 +2297,7 @@ Timeline::Hit Timeline::hitTestCel(const gfx::Point& mousePos)
+@@ -2103,7 +2303,7 @@ Timeline::Hit Timeline::hitTestCel(const gfx::Point& mousePos)
    gfx::Point scroll = viewScroll();
    int top = topHeight();
  
@@ -3457,7 +3668,7 @@ index d6008d9..d4b976c 100644
      (mousePos.y
       - top
       - HDRSIZE
-@@ -2288,7 +2482,7 @@ void Timeline::showCel(LayerIndex layer, frame_t frame)
+@@ -2288,7 +2488,7 @@ void Timeline::showCel(LayerIndex layer, frame_t frame)
  
    gfx::Rect celBounds(
      viewport.x + FRMSIZE*frame - scroll.x,
@@ -3466,7 +3677,7 @@ index d6008d9..d4b976c 100644
      FRMSIZE, LAYSIZE);
  
    // Here we use <= instead of < to avoid jumping between this
-@@ -2329,7 +2523,7 @@ gfx::Size Timeline::getScrollableSize() const
+@@ -2329,7 +2529,7 @@ gfx::Size Timeline::getScrollableSize() const
    if (m_sprite) {
      return gfx::Size(
        m_sprite->totalFrames() * FRMSIZE + bounds().w/2,
@@ -3475,7 +3686,7 @@ index d6008d9..d4b976c 100644
    }
    else
      return gfx::Size(0, 0);
-@@ -2352,7 +2546,7 @@ gfx::Point Timeline::getMaxScrollablePos() const
+@@ -2352,7 +2552,7 @@ gfx::Point Timeline::getMaxScrollablePos() const
  bool Timeline::allLayersVisible()
  {
    for (size_t i=0; i<m_layers.size(); i++)
@@ -3484,7 +3695,7 @@ index d6008d9..d4b976c 100644
        return false;
  
    return true;
-@@ -2361,7 +2555,7 @@ bool Timeline::allLayersVisible()
+@@ -2361,7 +2561,7 @@ bool Timeline::allLayersVisible()
  bool Timeline::allLayersInvisible()
  {
    for (size_t i=0; i<m_layers.size(); i++)
@@ -3493,7 +3704,7 @@ index d6008d9..d4b976c 100644
        return false;
  
    return true;
-@@ -2370,7 +2564,7 @@ bool Timeline::allLayersInvisible()
+@@ -2370,7 +2570,7 @@ bool Timeline::allLayersInvisible()
  bool Timeline::allLayersLocked()
  {
    for (size_t i=0; i<m_layers.size(); i++)
@@ -3502,7 +3713,7 @@ index d6008d9..d4b976c 100644
        return false;
  
    return true;
-@@ -2379,7 +2573,7 @@ bool Timeline::allLayersLocked()
+@@ -2379,7 +2579,7 @@ bool Timeline::allLayersLocked()
  bool Timeline::allLayersUnlocked()
  {
    for (size_t i=0; i<m_layers.size(); i++)
@@ -3511,7 +3722,7 @@ index d6008d9..d4b976c 100644
        return false;
  
    return true;
-@@ -2433,6 +2627,30 @@ bool Timeline::isFrameActive(frame_t frame) const
+@@ -2433,6 +2633,30 @@ bool Timeline::isFrameActive(frame_t frame) const
  void Timeline::dropRange(DropOp op)
  {
    bool copy = (op == Timeline::kCopy);
@@ -4164,15 +4375,16 @@ index 3131db8..1da71c3 100644
  {
    return NULL;
 diff --git a/src/doc/layer.h b/src/doc/layer.h
-index 3a2e2d8..03047b4 100644
+index 3a2e2d8..5858551 100644
 --- a/src/doc/layer.h
 +++ b/src/doc/layer.h
-@@ -33,10 +33,16 @@ namespace doc {
+@@ -33,10 +33,17 @@ namespace doc {
      LockMove   = 4,             // Cannot be moved
      Background = 8,             // Stack order cannot be changed
      Continuous = 16,            // Prefer to link cels when the user copy them
 +    Collapsed  = 32,            // Group shown closed
 +    Reference  = 64,            // Reference layer: seen, never drawn
++    Clip       = 128,           // Korite: seen only over the layer below
  
      BackgroundLayerFlags = LockMove | Background,
    };
@@ -4184,7 +4396,7 @@ index 3a2e2d8..03047b4 100644
    class Layer : public WithUserData {
    protected:
      Layer(ObjectType type, Sprite* sprite);
-@@ -62,8 +68,24 @@ namespace doc {
+@@ -62,8 +69,25 @@ namespace doc {
  
      bool isBackground() const  { return hasFlags(LayerFlags::Background); }
      bool isTransparent() const { return !hasFlags(LayerFlags::Background); }
@@ -4193,6 +4405,7 @@ index 3a2e2d8..03047b4 100644
 +    bool isGroup() const       { return m_kind == LayerKind::Group; }
 +    bool isTilemap() const     { return m_kind == LayerKind::Tilemap; }
 +    bool isReference() const   { return hasFlags(LayerFlags::Reference); }
++    bool isClipped() const     { return hasFlags(LayerFlags::Clip); }
 +    LayerKind kind() const     { return m_kind; }
 +    void setKind(LayerKind k)  { m_kind = k; }
 +    int rawLevel() const       { return m_level; }
@@ -4211,7 +4424,7 @@ index 3a2e2d8..03047b4 100644
      bool isMovable() const     { return !hasFlags(LayerFlags::LockMove); }
      bool isContinuous() const  { return hasFlags(LayerFlags::Continuous); }
  
-@@ -101,6 +123,10 @@ namespace doc {
+@@ -101,6 +125,10 @@ namespace doc {
      Sprite* m_sprite;             // owner of the layer
      LayerFolder* m_parent;        // parent layer
      LayerFlags m_flags;           // stack order cannot be changed
@@ -4222,7 +4435,7 @@ index 3a2e2d8..03047b4 100644
  
      // Disable assigment
      Layer& operator=(const Layer& other);
-@@ -184,4 +210,7 @@ namespace doc {
+@@ -184,4 +212,7 @@ namespace doc {
      LayerList m_layers;
    };
  
@@ -4550,7 +4763,7 @@ index 6888c6c..cd8ca71 100644
  #include "base/string.h"
  #include "ft/freetype_headers.h"
 diff --git a/src/render/render.cpp b/src/render/render.cpp
-index 223519d..dcf4738 100644
+index 223519d..667334e 100644
 --- a/src/render/render.cpp
 +++ b/src/render/render.cpp
 @@ -17,6 +17,11 @@
@@ -4604,7 +4817,7 @@ index 223519d..dcf4738 100644
        break;
      }
  
-@@ -945,6 +950,113 @@ void Render::renderLayer(
+@@ -945,6 +950,156 @@ void Render::renderLayer(
    }
  }
  
@@ -4641,7 +4854,11 @@ index 223519d..dcf4738 100644
 +    for (Layer* l : order)
 +      if (l->isGroup() && (static_cast<LayerImage*>(l)->opacity() != 255 ||
 +                           static_cast<LayerImage*>(l)->blendMode() != BlendMode::NORMAL)) special = true;
-+  if (special) level = layer_levels(order);
++  bool clips = false;
++  if (render_transparent && !z && blendMode == BlendMode::UNSPECIFIED && depth < 16 &&
++      image->pixelFormat() != IMAGE_INDEXED && image->pixelFormat() != IMAGE_BITMAP)
++    for (Layer* l : order) if (l->isClipped() && !l->isGroup()) clips = true;
++  if (special || clips) level = layer_levels(order);
 +
 +  for (size_t i=0; i<order.size(); ++i) {
 +    if (special) {
@@ -4669,6 +4886,45 @@ index 223519d..dcf4738 100644
 +              group->opacity(), group->blendMode(), Zoom(1, 1));
 +        }
 +        i = g;
++        continue;
++      }
++    }
++    if (clips && order[i]->isClipped() && !order[i]->isGroup() && !order[i]->isBackground()) {
++      // Korite: seen only where the layer (or group) below has something
++      int b = int(i)-1;
++      while (b >= 0 && level[b] == level[i] && order[b]->isClipped() && !order[b]->isGroup()) --b;
++      if (b >= 0 && level[b] == level[i]) {
++        int first = b;
++        if (order[b]->isGroup()) while (first > 0 && level[first-1] > level[b]) --first;
++        LayerImage* l = static_cast<LayerImage*>(order[i]);
++        ImageRef mask(Image::create(image->pixelFormat(), area.size.w, area.size.h));
++        ImageRef tmp(Image::create(image->pixelFormat(), area.size.w, area.size.h));
++        clear_image(mask.get(), 0);
++        clear_image(tmp.get(), 0);
++        gfx::Clip in(0, 0, area.srcBounds());
++        if (order[b]->isVisible())
++          renderLayers(LayerList(order.begin()+first, order.begin()+b+1), mask.get(), in, frame, zoom,
++                       compositeImage, true, true, blendMode, depth+1);
++        renderLayer(l, tmp.get(), in, frame, zoom, compositeImage, render_background, render_transparent, BlendMode::NORMAL);
++        int t;
++        bool rgb = (image->pixelFormat() == IMAGE_RGB);
++        for (int y=0; y<area.size.h; ++y)
++          for (int x=0; x<area.size.w; ++x) {
++            color_t c = tmp->getPixel(x, y), m = mask->getPixel(x, y);
++            if (rgb) {
++              int a = MUL_UN8(rgba_geta(c), rgba_geta(m), t);
++              tmp->putPixel(x, y, a ? rgba(rgba_getr(c), rgba_getg(c), rgba_getb(c), a): 0);
++            }
++            else {
++              int a = MUL_UN8(graya_geta(c), graya_geta(m), t);
++              tmp->putPixel(x, y, a ? graya(graya_getv(c), a): 0);
++            }
++          }
++        CompositeImageFunc f = get_image_composition(image->pixelFormat(), tmp->pixelFormat(), Zoom(1, 1));
++        if (f)
++          f(image, tmp.get(), m_sprite->palette(frame),
++            gfx::Clip(area.dst.x, area.dst.y, 0, 0, area.size.w, area.size.h),
++            255, l->blendMode(), Zoom(1, 1));
 +        continue;
 +      }
 +    }

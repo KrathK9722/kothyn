@@ -8,6 +8,7 @@
 #include "config.h"
 
 #include "app/app.h"
+#include "app/app_brushes.h"
 #include "app/app_menus.h"
 #include "app/color.h"
 #include "app/commands/command.h"
@@ -525,6 +526,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_config() {      // passa os ajustes para o disco
   if (!pronto()) return;
   Preferences::instance().save();
   app::flush_config_file();
+  App::instance()->brushes().saveNow();
 }
 // Tamanho da janela aberta por cima, para a casca abrir espaço quando ela não couber.
 EMSCRIPTEN_KEEPALIVE int ponte_janela(int altura) {
@@ -609,7 +611,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
     o += "{\"n\":"; aspas(o, l->name());
     o += ",\"v\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Visible))) + ",\"e\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Editable))) +
          ",\"k\":" + std::to_string(int(l->kind())) + ",\"l\":" + std::to_string(niveis[i]) + ",\"some\":" + std::to_string(int(!l->isVisible())) +
-         ",\"fe\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Collapsed))) + ",\"r\":" + std::to_string(int(l->isReference())) + ",\"ts\":" + std::to_string(l->tileset()) +
+         ",\"fe\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Collapsed))) + ",\"r\":" + std::to_string(int(l->isReference())) + ",\"cl\":" + std::to_string(int(l->isClipped())) + ",\"ts\":" + std::to_string(l->tileset()) +
          ",\"f\":" + std::to_string(int(l->isBackground()));
     if (auto im = dynamic_cast<doc::LayerImage*>(l))
       o += ",\"o\":" + std::to_string(im->opacity()) + ",\"b\":" + std::to_string(int(im->blendMode()));
@@ -823,7 +825,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_vista_ajuste(const char* qual, int v) {
     auto d = pronto() ? UIContext::instance()->activeDocument() : nullptr;
     if (!d) return;
     auto& p = Preferences::instance().document(d);
-    if (q == "simetria") { Preferences::instance().symmetryMode.enabled(true); p.symmetry.mode(app::gen::SymmetryMode(v)); }
+    if (q == "simetria") { Preferences::instance().symmetryMode.enabled(true); if (d->sprite() && !p.symmetry.xAxis() && !p.symmetry.yAxis()) { p.symmetry.xAxis(d->sprite()->width() / 2); p.symmetry.yAxis(d->sprite()->height() / 2); } p.symmetry.mode(app::gen::SymmetryMode(v)); }
     else if (q == "grade") p.show.grid(v != 0);
     else if (q == "gradePixel") p.show.pixelGrid(v != 0);
     else if (q == "ladrilho") p.tiled.mode(filters::TiledMode(v));

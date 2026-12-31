@@ -36,6 +36,7 @@ namespace doc {
     Continuous = 16,            // Prefer to link cels when the user copy them
     Collapsed  = 32,            // Group shown closed
     Reference  = 64,            // Reference layer: seen, never drawn
+    Clip       = 128,           // Korite: seen only over the layer below
 
     BackgroundLayerFlags = LockMove | Background,
   };
@@ -72,6 +73,7 @@ namespace doc {
     bool isGroup() const       { return m_kind == LayerKind::Group; }
     bool isTilemap() const     { return m_kind == LayerKind::Tilemap; }
     bool isReference() const   { return hasFlags(LayerFlags::Reference); }
+    bool isClipped() const     { return hasFlags(LayerFlags::Clip); }
     LayerKind kind() const     { return m_kind; }
     void setKind(LayerKind k)  { m_kind = k; }
     int rawLevel() const       { return m_level; }

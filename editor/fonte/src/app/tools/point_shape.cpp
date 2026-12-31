@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -21,6 +22,23 @@ namespace tools {
 
 using namespace doc;
 using namespace filters;
+
+int dither_level = 0;
+
+// Paints only some pixels of the line, following an ordered 4x4 pattern
+// fixed to the sprite.
+static void dither_hline(int x1, int y, int x2, ToolLoop* loop)
+{
+  if (dither_level <= 0 || dither_level >= 16) {
+    loop->getInk()->inkHline(x1, y, x2, loop);
+    return;
+  }
+  static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
+  gfx::Point o = (loop->getInk()->needsCelCoordinates() ? loop->getCelOrigin(): gfx::Point(0, 0));
+  for (int x=x1; x<=x2; ++x)
+    if (bayer[(y+o.y) & 3][(x+o.x) & 3] < dither_level)
+      loop->getInk()->inkHline(x, y, x, loop);
+}
 
 void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
 {
@@ -52,16 +70,16 @@ void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
     size = loop->getDstImage()->width();      // size = image width
     w = x2-x1+1;
     if (w >= size)
-      loop->getInk()->inkHline(0, y, size-1, loop);
+      dither_hline(0, y, size-1, loop);
     else {
       x = x1;
       x = wrap_value(x, size);
 
       if (x+w-1 <= size-1)
-        loop->getInk()->inkHline(x, y, x+w-1, loop);
+        dither_hline(x, y, x+w-1, loop);
       else {
-        loop->getInk()->inkHline(x, y, size-1, loop);
-        loop->getInk()->inkHline(0, y, w-(size-x)-1, loop);
+        dither_hline(x, y, size-1, loop);
+        dither_hline(0, y, w-(size-x)-1, loop);
       }
     }
   }
@@ -76,7 +94,7 @@ void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)
     if (x2-x1+1 < 1)
       return;
 
-    loop->getInk()->inkHline(x1, y, x2, loop);
+    dither_hline(x1, y, x2, loop);
   }
 }
 

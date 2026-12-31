@@ -2,7 +2,7 @@
 
 **Este editor usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações.** O LibreSprite é software livre sob a licença GNU GPL versão 2, criado a partir do Aseprite de David Capello (2001 a 2016) e mantido pelos [colaboradores do LibreSprite](fonte/CONTRIBUTORS.md) (2016 a 2026). O Kothyn não é um projeto oficial do LibreSprite nem do Aseprite.
 
-Esta pasta tem o código completo do editor que vem no Kothyn alpha 43, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
+Esta pasta tem o código completo do editor que vem no Kothyn alpha 44, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
 
 ## O que é de quem
 
@@ -18,6 +18,7 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 43, sob a me
 
 ## Arquivos do LibreSprite modificados
 
+- `fonte/src/app/app_brushes.h`
 - `fonte/src/app/cmd/add_layer.cpp`
 - `fonte/src/app/commands/cmd_background_from_layer.cpp`
 - `fonte/src/app/commands/cmd_canvas_size.cpp`
@@ -48,7 +49,11 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 43, sob a me
 - `fonte/src/app/task_manager.h`
 - `fonte/src/app/tiles.cpp`
 - `fonte/src/app/tiles.h`
+- `fonte/src/app/tools/point_shape.cpp`
+- `fonte/src/app/tools/point_shape.h`
 - `fonte/src/app/tools/stroke.h`
+- `fonte/src/app/tools/symmetry.cpp`
+- `fonte/src/app/tools/symmetry.h`
 - `fonte/src/app/transaction.cpp`
 - `fonte/src/app/transaction.h`
 - `fonte/src/app/ui/devconsole_view.cpp`

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2015       David Capello
 // LibreSprite | Copyright (C) 2021-2026  LibreSprite contributors
 //
@@ -15,6 +16,8 @@
 #include "app/tools/stroke.h"
 #include "app/tools/tool_loop.h"
 #include "doc/brush.h"
+
+#include <cmath>
 
 namespace app {
 namespace tools {
@@ -134,6 +137,46 @@ void CompositeSymmetry::generateStrokes(const Stroke& mainStroke, Strokes& strok
     Diagonal135Symmetry axis(m_x, m_y);
     reflect(axis);
   }
+}
+
+void RadialSymmetry::generateStrokes(const Stroke& mainStroke, Strokes& strokes,
+                                     ToolLoop* loop)
+{
+  strokes.push_back(mainStroke);
+
+  // Pixel centers are used with odd brushes, so the center stays at the axis.
+  double ax = (loop->getBrush()->bounds().w % 2)*.5, ay = (loop->getBrush()->bounds().h % 2)*.5;
+  auto turn = [&](double x, double y, int k, bool mirror) {
+    double a = 6.283185307179586*k/m_n, u = x+ax-m_x, v = y+ay-m_y;
+    if (mirror) u = -u;
+    return gfx::Point(int(std::floor(m_x + u*std::cos(a) - v*std::sin(a) - ax + .5)),
+                      int(std::floor(m_y + u*std::sin(a) + v*std::cos(a) - ay + .5)));
+  };
+  bool one = (mainStroke.size() == 1);
+  gfx::Point p1(0, 0);
+  if (one) p1 = gfx::Point(mainStroke[0].x, mainStroke[0].y);
+  // Two neighbors can be one pixel apart after the turn: fills the gap.
+  bool join = (one && m_has && std::abs(p1.x-m_last.x) <= 1 && std::abs(p1.y-m_last.y) <= 1);
+
+  for (int m=0; m<=(m_mirror ? 1: 0); ++m) {
+    for (int k=(m ? 0: 1); k<m_n; ++k) {
+      Stroke s;
+      for (const auto& pt : mainStroke) {
+        gfx::Point p = turn(pt.x, pt.y, k, m != 0);
+        s.addPoint({p.x, p.y, pt.pressure});
+      }
+      strokes.push_back(s);
+      if (join) {
+        gfx::Point a = turn(m_last.x, m_last.y, k, m != 0), b = turn(p1.x, p1.y, k, m != 0);
+        if (std::abs(a.x-b.x) > 1 || std::abs(a.y-b.y) > 1) {
+          Stroke g;
+          g.addPoint({int(std::floor((a.x+b.x)/2.0)), int(std::floor((a.y+b.y)/2.0)), mainStroke[0].pressure});
+          strokes.push_back(g);
+        }
+      }
+    }
+  }
+  if (one) { m_last = p1; m_has = true; }
 }
 
 } // namespace tools

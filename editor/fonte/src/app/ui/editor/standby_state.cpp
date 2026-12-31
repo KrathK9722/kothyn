@@ -756,6 +756,7 @@ bool StandbyState::Decorator::getSymmetryHandles(Editor* editor, SymmetryHandles
 
     if (mode == (int)app::gen::SymmetryMode::NONE)
       return false;
+    if (mode & 64) mode = (int)app::gen::SymmetryMode::ROTATIONAL_180; // Korite: radial
 
     gfx::Rect spriteBounds = editor->sprite()->bounds();
     gfx::Rect editorViewport = View::getView(editor)->viewportBounds();
