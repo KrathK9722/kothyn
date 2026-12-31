@@ -1,13 +1,15 @@
 {
- "codigo": 48,
- "nome": "alpha 48",
- "apk": "apk/Kothyn-48.apk",
- "tamanho": 4063705,
- "sha256": "014823dddc56e8c1acd682a3a518309489ff46e8abdb6e9cbcbfb83f62c89496",
+ "codigo": 49,
+ "nome": "alpha 49",
+ "apk": "apk/Kothyn-49.apk",
+ "tamanho": 4067801,
+ "sha256": "45ac948ff5cede87c3ceb4c67af513e018f8fcaf9104554825baebb0b88b5043",
  "novidades": [
-  "Importar imagens numeradas da mesma pasta como animação",
-  "O vídeo da animação sai com os sons",
-  "Guia isométrica em degraus, que segue a borda dos pixels",
-  "Corrigido: as guias não passam mais por cima da moldura"
+  "Grade isométrica no padrão do pixel art, com ângulos 1:1, 2:1, 3:1 e 4:1",
+  "Linhas em pé e deitadas na grade isométrica, para paredes e cubos",
+  "Bloco isométrico pronto, com contorno, brilho e cores",
+  "Gravação do desenho sem partes sumindo e com vídeo mais fluido",
+  "Importar imagens numeradas como animação",
+  "Som da animação dentro do vídeo exportado"
  ]
 }

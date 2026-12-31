@@ -4,14 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 48](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-48.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 49](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-49.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Importar imagens numeradas da mesma pasta como animação
-- O vídeo da animação sai com os sons
-- Guia isométrica em degraus, que segue a borda dos pixels
-- Corrigido: as guias não passam mais por cima da moldura
+- Grade isométrica no padrão do pixel art, com ângulos 1:1, 2:1, 3:1 e 4:1
+- Linhas em pé e deitadas na grade isométrica, para paredes e cubos
+- Bloco isométrico pronto, com contorno, brilho e cores
+- Gravação do desenho sem partes sumindo e com vídeo mais fluido
+- Importar imagens numeradas como animação
+- Som da animação dentro do vídeo exportado
 
 ## Como instalar
 

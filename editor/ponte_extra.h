@@ -976,12 +976,25 @@ EMSCRIPTEN_KEEPALIVE void ponte_referencia(const char* arq, const char* nome, in
 // v: modo (0 reto, 1 redondo, 2 preenche, 3 contorna), x0,y0,x1,y1 em centésimos, cor A (4), cor B (4), trama (0 a 3), ligada, tolerância, opacidade
 // Devolve a prévia em RGBA do tamanho do desenho, ou grava quando vale != 0.
 static std::vector<uint8_t> pintaArea;
+// Pixels prontos em RGBA do tamanho do desenho: modo 9 de pintaConta.
+static std::vector<uint8_t> prontosPx;
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_bloco_px(int n) { prontosPx.assign(std::max(0, n), 0); return prontosPx.data(); }
 static bool pintaConta(const std::vector<int>& p, bool nova, std::vector<doc::color_t>& out) {
   auto e = UIContext::instance()->activeEditor();
   auto d = docAt();
   if (!e || !d || !d->sprite() || p.size() < 17 || !e->layer() || !e->layer()->isImage() || e->layer()->isGroup() || e->layer()->isTilemap()) return false;
   auto s = d->sprite();
   int W = s->width(), H = s->height();
+  if (p[0] == 9) {
+    if (prontosPx.size() != size_t(W) * H * 4) return false;
+    auto mask = d->isMaskVisible() ? d->mask() : nullptr;
+    out.assign(size_t(W) * H, 0);
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+      auto q = &prontosPx[(size_t(y) * W + x) * 4];
+      if (q[3] && (!mask || mask->containsPoint(x, y))) out[size_t(y) * W + x] = doc::rgba(q[0], q[1], q[2], q[3]);
+    }
+    return true;
+  }
   auto c = e->layer()->cel(e->frame());
   auto le = [&](int x, int y) -> doc::color_t {
     if (!c || !c->image()) return 0;
@@ -1129,6 +1142,8 @@ EMSCRIPTEN_KEEPALIVE uint8_t* ponte_foto() {
   if (!s) return nullptr;
   doc::ImageRef im(doc::Image::create(doc::IMAGE_RGB, s->width(), s->height()));
   doc::clear_image(im.get(), 0);
+  // No meio de um traço o motor só preenche os pedaços da camada que mostra: pede a camada inteira antes.
+  docAt()->notifyExposeSpritePixels(s, gfx::Region(s->bounds()));
   render::Render r = e->renderEngine();                      // com o traço que ainda está no dedo
   r.setBgType(render::BgType::NONE);
   r.disableOnionskin();

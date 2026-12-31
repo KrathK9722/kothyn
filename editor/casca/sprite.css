@@ -197,3 +197,5 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:calc(var(--u)*7);h
 #folha .rol>.bt.p:last-child{position:sticky;bottom:calc(var(--u)*-6);z-index:2;margin-bottom:0;box-shadow:0 0 0 calc(var(--u)*3) var(--g0)}
 .onda{width:100%;height:calc(var(--u)*40);background:var(--gd);border:calc(var(--u)*1) solid var(--pr);display:block;margin:calc(var(--u)*3) 0}
 .rgf .par{flex:none}
+
+.blv{display:flex;align-items:center;justify-content:center;min-height:calc(var(--u)*80);padding:calc(var(--u)*4);background:var(--gd);border:calc(var(--u)*1) solid var(--pr)}.blv canvas{image-rendering:pixelated}

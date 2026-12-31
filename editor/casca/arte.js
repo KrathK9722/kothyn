@@ -81,7 +81,7 @@ function movF(){if(!S.docs)return;if(S.tipo||!S.editavel||B)return dica('Escolha
   s.append(...MOV.map(x=>{const b=E('button','b',x[0]);b.setAttribute('aria-pressed',x===m);b.onclick=()=>{m=x;amp=x[3];co=x[4];[...s.children].forEach(y=>y.setAttribute('aria-pressed',y===b));dica(x[1],1200);poe()};return b}));ok.onclick=()=>{fechaFolha(true);P('mesa','mexe',0,[m[2],Math.round(amp*10),co,n].join());setTimeout(()=>{tempoK='';ult='';olha();mostraT()},350);dica('Movimento criado em '+n+' quadros',2500)};
   const b=E('div','movp');b.append(c);rol(d,b,s,cx,p,ok);poe();quadro();t=setInterval(quadro,110)});FOLHA.fim=()=>clearInterval(t)}
 /* ---------- menus ---------- */
-{const v=EXTRA.Editar;EXTRA.Editar=()=>[...v(),{sep:1},{t:'Pincéis',i:'pencil',off:!S.docs,f:()=>pinceisF()},{t:'Empurrar pixels',i:'empurra',off:!S.docs,f:()=>empurraF()}];
+{const v=EXTRA.Editar;EXTRA.Editar=()=>[...v(),{sep:1},{t:'Pincéis',i:'pencil',off:!S.docs,f:()=>pinceisF()},{t:'Empurrar pixels',i:'empurra',off:!S.docs,f:()=>empurraF()},{t:'Bloco isométrico',i:'cubo',off:!S.docs,f:()=>blocoF()}];
 const s=EXTRA.Sprite;EXTRA.Sprite=()=>[...s(),{t:'Paletas',i:'palet',off:!S.docs,f:()=>paletasF()},{t:'Paleta do projeto',i:'palet',off:!S.docs,f:()=>projF()}];
 const c=EXTRA.Camada;EXTRA.Camada=()=>{const i=S.docs?camAt():-1,q=i>=0&&(Q=J('quadros'))&&Q.cam[i];return [...c(),{sep:1},{t:'Recorte pela camada de baixo',i:'recorte',ck:!!(q&&q.cl),off:!q||q.f||q.k===1||q.r||i<1,f:()=>faz('recorte',i,q.cl?0:1)},{t:'Movimento pronto',i:'onda',off:!q,f:()=>movF()}]}}
 /* juntar uma camada recortada: primeiro corta de vez, senão o que estava escondido apareceria */
