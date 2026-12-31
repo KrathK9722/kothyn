@@ -4,16 +4,14 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 47](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-47.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 48](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-48.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Imagem de referência fora das camadas: janela que flutua ou tela dividida, com toque para pegar a cor
-- Ferramenta de degradê, reta ou redonda, lisa ou em trama
-- Contorno dentro de FX, com espessura, forma e lados à escolha
-- Preencher e contornar a seleção, traço em pontos e cor com transparência
-- Exportar a animação em vídeo e cada quadro em .png ou .zip
-- Pôr a paleta em ordem
+- Importar imagens numeradas da mesma pasta como animação
+- O vídeo da animação sai com os sons
+- Guia isométrica em degraus, que segue a borda dos pixels
+- Corrigido: as guias não passam mais por cima da moldura
 
 ## Como instalar
 

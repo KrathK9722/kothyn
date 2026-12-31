@@ -1,15 +1,13 @@
 {
- "codigo": 47,
- "nome": "alpha 47",
- "apk": "apk/Kothyn-47.apk",
- "tamanho": 4059609,
- "sha256": "e15a11d8790c49f2399cd8fa0601d1a2e0193c61068376dea1ab65ab4b1db619",
+ "codigo": 48,
+ "nome": "alpha 48",
+ "apk": "apk/Kothyn-48.apk",
+ "tamanho": 4063705,
+ "sha256": "014823dddc56e8c1acd682a3a518309489ff46e8abdb6e9cbcbfb83f62c89496",
  "novidades": [
-  "Imagem de referência fora das camadas: janela que flutua ou tela dividida, com toque para pegar a cor",
-  "Ferramenta de degradê, reta ou redonda, lisa ou em trama",
-  "Contorno dentro de FX, com espessura, forma e lados à escolha",
-  "Preencher e contornar a seleção, traço em pontos e cor com transparência",
-  "Exportar a animação em vídeo e cada quadro em .png ou .zip",
-  "Pôr a paleta em ordem"
+  "Importar imagens numeradas da mesma pasta como animação",
+  "O vídeo da animação sai com os sons",
+  "Guia isométrica em degraus, que segue a borda dos pixels",
+  "Corrigido: as guias não passam mais por cima da moldura"
  ]
 }
