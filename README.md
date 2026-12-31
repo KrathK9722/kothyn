@@ -4,16 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 46](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-46.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 47](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-47.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- O fundo, a grade e o desenho repetido não mudam mais enquanto a câmera anda
-- Opções com cara de botão, e escolhidas ou ligadas bem marcadas
-- Opacidade do traço e segunda cor da trama agora funcionam, e a prévia acompanha a janela
-- Balde nas cores ligadas, na camada, no desenho todo ou em todos os quadros
-- Criar camada ou pasta no botão Nova, laço e varinha à vista, e montar e guardar paletas
-- O K do Início só muda de cor quando há aviso, também nas datas especiais
+- Imagem de referência fora das camadas: janela que flutua ou tela dividida, com toque para pegar a cor
+- Ferramenta de degradê, reta ou redonda, lisa ou em trama
+- Contorno dentro de FX, com espessura, forma e lados à escolha
+- Preencher e contornar a seleção, traço em pontos e cor com transparência
+- Exportar a animação em vídeo e cada quadro em .png ou .zip
+- Pôr a paleta em ordem
 
 ## Como instalar
 

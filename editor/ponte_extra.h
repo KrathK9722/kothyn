@@ -605,23 +605,34 @@ static void filtroAplica(const std::string& nome, const std::vector<int>& p, int
       doc::ImageRef novo;
       gfx::Point onde2 = pos;
       if (nome == "contorno") {                              // r,g,b,a, dentro, com cantos
-        gfx::Rect r = p[4] ? c->bounds() : c->bounds().enlarge(1).createIntersection(s->bounds()).createUnion(c->bounds());
+        // p[5]: 0 cruz, 1 todos os lados, ou 2 | direções << 2 (bit (j+1)*3+(i+1)). p[6]: espessura
+        int dirs = p[5] == 0 ? 0b010101010 : p[5] == 1 ? 0b111101111 : p[5] >> 2, grosso = std::max(1, std::min(16, p[6]));
+        gfx::Rect r = p[4] ? c->bounds() : c->bounds().enlarge(grosso).createIntersection(s->bounds()).createUnion(c->bounds());
         novo.reset(doc::Image::create(fmt, r.w, r.h));
         novo->setMaskColor(im->maskColor());
         doc::clear_image(novo.get(), fmt == doc::IMAGE_INDEXED ? im->maskColor() : 0);
         doc::copy_image(novo.get(), im, pos.x - r.x, pos.y - r.y);
         auto cor = grava(doc::rgba(p[0], p[1], p[2], p[3]));
-        for (int y = 0; y < r.h; ++y)
-          for (int x = 0; x < r.w; ++x) {
-            int u = x + r.x - pos.x, v = y + r.y - pos.y;
-            bool cheio = doc::rgba_geta(le(im, u, v)) > 0;
-            if (cheio != (p[4] != 0) || !pode(x + r.x, y + r.y)) continue;
-            bool viz = false;
-            for (int j = -1; j <= 1 && !viz; ++j)
-              for (int i = -1; i <= 1; ++i)
-                if ((i || j) && (p[5] || !i || !j) && (doc::rgba_geta(le(im, u + i, v + j)) > 0) != cheio) viz = true;
-            if (viz) novo->putPixel(x, y, cor);
-          }
+        std::vector<uint8_t> tem(size_t(r.w) * r.h), prox;
+        for (int y = 0; y < r.h; ++y) for (int x = 0; x < r.w; ++x) tem[size_t(y) * r.w + x] = doc::rgba_geta(le(im, x + r.x - pos.x, y + r.y - pos.y)) > 0;
+        const uint8_t dentro = p[4] ? 1 : 0;
+        for (int g = 0; g < grosso; ++g) {
+          prox = tem;
+          for (int y = 0; y < r.h; ++y)
+            for (int x = 0; x < r.w; ++x) {
+              if (tem[size_t(y) * r.w + x] != dentro || !pode(x + r.x, y + r.y)) continue;
+              bool viz = false;
+              for (int j = -1; j <= 1 && !viz; ++j)
+                for (int i = -1; i <= 1; ++i) {
+                  if ((!i && !j) || !(dirs >> ((j + 1) * 3 + i + 1) & 1)) continue;
+                  int u = dentro ? x + i : x - i, v = dentro ? y + j : y - j;          // o traço vai para a direção marcada
+                  bool q = u >= 0 && v >= 0 && u < r.w && v < r.h && tem[size_t(v) * r.w + u];
+                  if (q != (dentro != 0)) viz = true;
+                }
+              if (viz) { novo->putPixel(x, y, cor); prox[size_t(y) * r.w + x] = !dentro; }
+            }
+          tem.swap(prox);
+        }
         onde2 = r.origin();
       }
       else if (nome == "matriz") {                           // w,h,cx,cy,div*256,bias,canais, e os números*256
@@ -878,6 +889,48 @@ EMSCRIPTEN_KEEPALIVE void ponte_blocos_importa(const char* arq, int tw, int th, 
     EM_ASM({ Module.gravou($0, $1); }, pedido, ok);
   });
 }
+// Imagem de uma camada (camada >= 0) ou de um arquivo, em RGBA, para a janela de referência.
+static struct { int w = 0, h = 0; std::vector<uint8_t> px; } FOTO2;
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_solta_px() { return FOTO2.px.data(); }
+EMSCRIPTEN_KEEPALIVE int ponte_solta_l() { return FOTO2.w; }
+EMSCRIPTEN_KEEPALIVE int ponte_solta_a() { return FOTO2.h; }
+EMSCRIPTEN_KEEPALIVE void ponte_solta(int camada, const char* arq, int pedido) {
+  std::string a = arq;
+  depois([=] {
+    FOTO2.w = FOTO2.h = 0;
+    FOTO2.px.clear();
+    auto poe = [](doc::Sprite* s, const doc::Image* im) {
+      FOTO2.w = im->width(); FOTO2.h = im->height();
+      FOTO2.px.reserve(size_t(FOTO2.w) * FOTO2.h * 4);
+      for (int y = 0; y < FOTO2.h; ++y) for (int x = 0; x < FOTO2.w; ++x) {
+        auto q = rgbaDe(s, im, x, y);
+        for (int v : { doc::rgba_getr(q), doc::rgba_getg(q), doc::rgba_getb(q), doc::rgba_geta(q) }) FOTO2.px.push_back(uint8_t(v));
+      }
+    };
+    if (camada >= 0 && docAt() && docAt()->sprite()) {
+      auto s = docAt()->sprite();
+      auto e = UIContext::instance()->activeEditor();
+      std::vector<doc::Layer*> v;
+      s->getLayersList(v);
+      auto c = camada < int(v.size()) && v[camada]->isImage() && !v[camada]->isTilemap() ? v[camada]->cel(e->frame()) : nullptr;
+      if (c && c->image()) poe(s, c->image());
+    }
+    else if (camada < 0) {
+      std::unique_ptr<app::Document> d;
+      try { d.reset(load_document(nullptr, a.c_str())); } catch (...) { }
+      if (d && d->sprite()) {
+        auto z = d->sprite();
+        doc::ImageRef im(doc::Image::create(z->pixelFormat(), z->width(), z->height()));
+        doc::clear_image(im.get(), z->pixelFormat() == doc::IMAGE_INDEXED ? z->transparentColor() : 0);
+        im->setMaskColor(z->transparentColor());
+        render::Render().renderSprite(im.get(), z, 0);
+        poe(z, im.get());
+      }
+      if (d) d->close();
+    }
+    EM_ASM({ Module.gravou($0, $1); }, pedido, FOTO2.w > 0);
+  });
+}
 // Uma imagem para olhar enquanto desenha, encaixada no desenho sem perder detalhe.
 EMSCRIPTEN_KEEPALIVE void ponte_referencia(const char* arq, const char* nome, int pedido) {
   std::string a = arq, nm = nome;
@@ -917,6 +970,111 @@ EMSCRIPTEN_KEEPALIVE void ponte_referencia(const char* arq, const char* nome, in
     }
     if (d) d->close();
     EM_ASM({ Module.gravou($0, $1); }, pedido, ok);
+  });
+}
+// Degradê, preencher e contornar a seleção.
+// v: modo (0 reto, 1 redondo, 2 preenche, 3 contorna), x0,y0,x1,y1 em centésimos, cor A (4), cor B (4), trama (0 a 3), ligada, tolerância, opacidade
+// Devolve a prévia em RGBA do tamanho do desenho, ou grava quando vale != 0.
+static std::vector<uint8_t> pintaArea;
+static bool pintaConta(const std::vector<int>& p, bool nova, std::vector<doc::color_t>& out) {
+  auto e = UIContext::instance()->activeEditor();
+  auto d = docAt();
+  if (!e || !d || !d->sprite() || p.size() < 17 || !e->layer() || !e->layer()->isImage() || e->layer()->isGroup() || e->layer()->isTilemap()) return false;
+  auto s = d->sprite();
+  int W = s->width(), H = s->height();
+  auto c = e->layer()->cel(e->frame());
+  auto le = [&](int x, int y) -> doc::color_t {
+    if (!c || !c->image()) return 0;
+    x -= c->x(); y -= c->y();
+    if (x < 0 || y < 0 || x >= c->image()->width() || y >= c->image()->height()) return 0;
+    auto q = rgbaDe(s, c->image(), x, y);
+    return doc::rgba_geta(q) ? q : 0;
+  };
+  auto mask = d->isMaskVisible() ? d->mask() : nullptr;
+  auto pode = [&](int x, int y) { return !mask || mask->containsPoint(x, y); };
+  if (nova || pintaArea.size() != size_t(W) * H) {
+    pintaArea.assign(size_t(W) * H, 0);
+    int x0 = p[1] / 100, y0 = p[2] / 100;
+    if (p[0] < 2 && p[14] && x0 >= 0 && y0 >= 0 && x0 < W && y0 < H) {
+      auto de = le(x0, y0);
+      auto igual = [&](doc::color_t q) {
+        if (!doc::rgba_geta(q) || !doc::rgba_geta(de)) return !doc::rgba_geta(q) && !doc::rgba_geta(de);
+        return std::max({ std::abs(int(doc::rgba_getr(q)) - doc::rgba_getr(de)), std::abs(int(doc::rgba_getg(q)) - doc::rgba_getg(de)), std::abs(int(doc::rgba_getb(q)) - doc::rgba_getb(de)), std::abs(int(doc::rgba_geta(q)) - doc::rgba_geta(de)) }) <= p[15];
+      };
+      std::vector<int> f;
+      auto poe = [&](int x, int y) { if (x < 0 || y < 0 || x >= W || y >= H) return; int k = y * W + x; if (!pintaArea[k] && pode(x, y) && igual(le(x, y))) { pintaArea[k] = 1; f.push_back(k); } };
+      poe(x0, y0);
+      while (!f.empty()) { int k = f.back(); f.pop_back(); int x = k % W, y = k / W; poe(x - 1, y); poe(x + 1, y); poe(x, y - 1); poe(x, y + 1); }
+    }
+    else
+      for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x)
+        pintaArea[size_t(y) * W + x] = pode(x, y) && (p[0] != 3 || !pode(x - 1, y) || !pode(x + 1, y) || !pode(x, y - 1) || !pode(x, y + 1) || !x || !y || x == W - 1 || y == H - 1);
+  }
+  int A[4] = { p[5], p[6], p[7], p[8] }, B[4] = { p[9], p[10], p[11], p[12] };
+  if (!A[3]) std::copy(B, B + 3, A);
+  if (!B[3]) std::copy(A, A + 3, B);
+  double ax = p[1] / 100., ay = p[2] / 100., vx = p[3] / 100. - ax, vy = p[4] / 100. - ay, m = std::max(1e-6, vx * vx + vy * vy);
+  int lado = p[13] ? 1 << p[13] : 0;
+  auto bayer = [](int x, int y, int n) { int v = 0; for (int b = n >> 1, k = 0; b; b >>= 1, ++k) { int i = (x & b) != 0, j = (y & b) != 0; v |= ((i ^ j) << 1 | j) << (2 * k); } return v; };
+  out.assign(size_t(W) * H, 0);
+  for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+    if (!pintaArea[size_t(y) * W + x]) continue;
+    double t = 0, X = x + .5 - ax, Y = y + .5 - ay;
+    if (p[0] == 0) t = (X * vx + Y * vy) / m;
+    else if (p[0] == 1) t = std::sqrt((X * X + Y * Y) / m);
+    t = std::max(0., std::min(1., t));
+    if (lado) t = t > (bayer(x, y, lado) + .5) / (lado * lado) ? 1 : 0;
+    int q[4];
+    for (int i = 0; i < 4; ++i) q[i] = int(std::lround(A[i] + (B[i] - A[i]) * t));
+    out[size_t(y) * W + x] = doc::rgba(q[0], q[1], q[2], q[3] * p[16] / 255);
+  }
+  return true;
+}
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_pinta(const char* v, int nova) {
+  static std::vector<doc::color_t> o;
+  if (!pronto() || !pintaConta(numeros(v), nova != 0, o)) return nullptr;
+  FOTO2.px.resize(o.size() * 4);
+  for (size_t i = 0, k = 0; i < o.size(); ++i) for (int c : { doc::rgba_getr(o[i]), doc::rgba_getg(o[i]), doc::rgba_getb(o[i]), doc::rgba_geta(o[i]) }) FOTO2.px[k++] = uint8_t(c);
+  return FOTO2.px.data();
+}
+EMSCRIPTEN_KEEPALIVE void ponte_pinta_vale(const char* v, const char* nome) {
+  auto p = numeros(v);
+  std::string nm = nome;
+  depois([=] {
+    std::vector<doc::color_t> o;
+    if (!pronto() || !pintaConta(p, true, o)) return;
+    filtroVolta();
+    auto e = UIContext::instance()->activeEditor();
+    auto s = docAt()->sprite();
+    auto l = static_cast<doc::LayerImage*>(e->layer());
+    if (!l->isEditable() || l->isReference()) return;
+    auto c = l->cel(e->frame());
+    auto fmt = s->pixelFormat();
+    auto r = c && c->image() ? c->bounds().createUnion(s->bounds()) : s->bounds();
+    doc::ImageRef im(doc::Image::create(fmt, r.w, r.h));
+    im->setMaskColor(s->transparentColor());
+    doc::clear_image(im.get(), fmt == doc::IMAGE_INDEXED ? s->transparentColor() : 0);
+    if (c && c->image()) doc::copy_image(im.get(), c->image(), c->x() - r.x, c->y() - r.y);
+    auto pal = s->palette(e->frame());
+    for (int y = 0; y < s->height(); ++y) for (int x = 0; x < s->width(); ++x) {
+      auto q = o[size_t(y) * s->width() + x];
+      if (!doc::rgba_geta(q)) continue;
+      int u = x - r.x, w = y - r.y;
+      auto z = doc::rgba_blender_normal(rgbaDe(s, im.get(), u, w), q, 255);
+      if (fmt == doc::IMAGE_GRAYSCALE) z = doc::graya(doc::rgba_luma(z), doc::rgba_geta(z));
+      else if (fmt == doc::IMAGE_INDEXED) z = doc::rgba_geta(z) < 128 ? s->transparentColor() : pal->findBestfit(doc::rgba_getr(z), doc::rgba_getg(z), doc::rgba_getb(z), 255, l->isBackground() ? -1 : int(s->transparentColor()));
+      im->putPixel(u, w, z);
+    }
+    if (c && c->image()) {
+      auto sw = std::make_shared<SpriteSwap>();
+      sw->sprite = s->id();
+      sw->keep(c->data());
+      c->data()->setImage(im);
+      c->data()->setPosition(r.origin());
+      sw->swap();
+      muda(nm.c_str(), [&](doc::Sprite*, Transaction& tr, DocumentApi&) { sw->swap(); tr.execute(new cmd::SwapSprite(sw)); return true; });
+    }
+    else muda(nm.c_str(), [&](doc::Sprite*, Transaction&, DocumentApi& api) { api.addCel(l, e->frame(), im); return true; });
   });
 }
 // Fatias do desenho, com o quadro em que cada mudança começa.
@@ -1194,6 +1352,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_ferr() {
   if (f->isFloodFill()) { n("baldeG", int(p.floodfill.stopAtGrid())); n("baldeR", int(p.floodfill.referTo())); }
   if (i->isSelection()) { n("selM", int(g.selection.mode())); n("selO", g.selection.opaque()); n("selR", int(g.selection.rotationAlgorithm())); n("selP", g.selection.pivotVisibility()); }
   if (i->isEyedropper()) { n("gotaC", int(g.eyedropper.channel())); n("gotaA", int(g.eyedropper.sample())); }
+  if (App::instance()->contextBar()->activeBrush() && App::instance()->contextBar()->activeBrush()->type() == doc::kImageBrushType && i->isPaint()) n("padrao", int(g.brush.pattern()));
   if (i->isCelMovement()) n("moveA", g.editor.autoSelectLayer());
   if (i->isPaint() && p.ink() == app::tools::InkType::SHADING) {
     o += ",\"tons\":[";
@@ -1223,6 +1382,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_ferr_poe(const char* qual, const char* valor) {
     else if (q == "selP") g.selection.pivotVisibility(v != 0);
     else if (q == "gotaC") POE(g.eyedropper.channel);
     else if (q == "gotaA") POE(g.eyedropper.sample);
+    else if (q == "padrao") POE(g.brush.pattern);
     else if (q == "moveA") g.editor.autoSelectLayer(v != 0);
     else if (q == "tons") { app::Shade s; for (int k : numeros(tx)) s.push_back(app::Color::fromIndex(k)); App::instance()->contextBar()->setShadeColors(s); }
 #undef POE

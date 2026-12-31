@@ -389,19 +389,19 @@ EMSCRIPTEN_KEEPALIVE void ponte_ajuste(const char* qual, int v) {
     else if (q == "opacidade") p.opacity(v);
     else if (q == "cheia") p.filled(v != 0);
     else if (q == "tinta") p.ink(app::tools::InkType(v));
-    else if (q == "pixel") p.freehandAlgorithm(v ? app::tools::FreehandAlgorithm::PIXEL_PERFECT : app::tools::FreehandAlgorithm::REGULAR);
+    else if (q == "pixel") p.freehandAlgorithm(app::tools::FreehandAlgorithm(std::max(0, std::min(2, v))));
     App::instance()->contextBar()->updateForActiveTool();
   });
 }
 
 EMSCRIPTEN_KEEPALIVE void ponte_cor(int fundo, const char* rgb) {
-  unsigned r = 0, g = 0, b = 0;
+  unsigned r = 0, g = 0, b = 0, a = 255;
   bool vazia = !rgb || !*rgb;
-  if (!vazia) sscanf(rgb, "#%02x%02x%02x", &r, &g, &b);
+  if (!vazia) sscanf(rgb, "#%02x%02x%02x%02x", &r, &g, &b, &a);
   depois([=] {
-    auto c = vazia ? app::Color::fromMask() : app::Color::fromRgb(r, g, b);
+    auto c = vazia ? app::Color::fromMask() : app::Color::fromRgb(r, g, b, a);
     auto pal = app::get_current_palette();
-    if (!vazia && pal) {
+    if (!vazia && a == 255 && pal) {
       int i = pal->findExactMatch(r, g, b, 255, -1);
       if (i >= 0) c = app::Color::fromIndex(i);
     }
@@ -472,7 +472,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
     n("tolerancia", p.tolerance()); n("contiguo", p.contiguous());
     n("tinta", int(p.ink()));
     n("opacidade", p.opacity()); n("cheia", p.filled());
-    n("pixel", p.freehandAlgorithm() == app::tools::FreehandAlgorithm::PIXEL_PERFECT);
+    n("pixel", int(p.freehandAlgorithm()));
   }
   n("previa", App::instance()->mainWindow()->getPreviewEditor()->isPreviewEnabled());
   if (auto w = App::instance()->mainWindow()->getPreviewEditor(); w->isPreviewEnabled() && w->isVisible()) {
@@ -480,6 +480,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
     o += ",\"previaR\":[" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.w) + "," + std::to_string(r.h) + "]";
   }
   if (ColorBar::instance()) {
+    n("corA", ColorBar::instance()->getFgColor().getAlpha()); n("fundoA", ColorBar::instance()->getBgColor().getAlpha());
     o += ",\"cor\":"; aspas(o, hex(ColorBar::instance()->getFgColor()));
     o += ",\"corFundo\":"; aspas(o, hex(ColorBar::instance()->getBgColor()));
   }
