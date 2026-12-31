@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -35,7 +36,10 @@ namespace doc {
     HSL_HUE         = 12,
     HSL_SATURATION  = 13,
     HSL_COLOR       = 14,
-    HSL_LUMINOSITY  = 15
+    HSL_LUMINOSITY  = 15,
+    ADDITION        = 16,
+    SUBTRACT        = 17,
+    DIVIDE          = 18
   };
 
   std::string blend_mode_to_string(BlendMode blendMode);

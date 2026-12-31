@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Render Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -10,6 +11,7 @@
 #include "doc/blend_mode.h"
 #include "doc/color.h"
 #include "doc/frame.h"
+#include "doc/layer_list.h"
 #include "doc/pixel_format.h"
 #include "gfx/point.h"
 #include "gfx/size.h"
@@ -26,6 +28,7 @@ namespace doc {
   class FrameTag;
   class Image;
   class Layer;
+  class LayerImage;
   class Palette;
   class Sprite;
 }
@@ -125,6 +128,9 @@ namespace render {
       frame_t currentFrame);
     void removeExtraImage();
 
+    // Reference layers are for the editor only, never for exported images
+    void setReferences(bool state) { m_references = state; }
+
     void setOnionskin(const OnionskinOptions& options);
     void disableOnionskin();
 
@@ -171,6 +177,15 @@ namespace render {
       int opacity, BlendMode blendMode);
 
   private:
+    void renderLayers(
+      const LayerList& layers, Image* image,
+      const gfx::Clip& area, frame_t frame, Zoom zoom,
+      CompositeImageFunc compositeImage,
+      bool render_background, bool render_transparent,
+      BlendMode blendMode, int depth);
+    void renderReference(Image* dst, const LayerImage* layer, const Cel* cel,
+                         const gfx::Clip& area, Zoom zoom);
+    bool m_references = false;
     void renderOnionskin(
       Image* image,
       const gfx::Clip& area,

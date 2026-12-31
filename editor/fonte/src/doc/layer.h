@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -33,9 +34,15 @@ namespace doc {
     LockMove   = 4,             // Cannot be moved
     Background = 8,             // Stack order cannot be changed
     Continuous = 16,            // Prefer to link cels when the user copy them
+    Collapsed  = 32,            // Group shown closed
+    Reference  = 64,            // Reference layer: seen, never drawn
 
     BackgroundLayerFlags = LockMove | Background,
   };
+
+  // The list of layers is flat. A group is a layer without cels that
+  // comes right after (above) its children, which have a higher level.
+  enum class LayerKind { Image = 0, Group = 1, Tilemap = 2 };
 
   class Layer : public WithUserData {
   protected:
@@ -62,8 +69,24 @@ namespace doc {
 
     bool isBackground() const  { return hasFlags(LayerFlags::Background); }
     bool isTransparent() const { return !hasFlags(LayerFlags::Background); }
-    bool isVisible() const     { return hasFlags(LayerFlags::Visible); }
-    bool isEditable() const    { return hasFlags(LayerFlags::Editable); }
+    bool isGroup() const       { return m_kind == LayerKind::Group; }
+    bool isTilemap() const     { return m_kind == LayerKind::Tilemap; }
+    bool isReference() const   { return hasFlags(LayerFlags::Reference); }
+    LayerKind kind() const     { return m_kind; }
+    void setKind(LayerKind k)  { m_kind = k; }
+    int rawLevel() const       { return m_level; }
+    void setLevel(int level)   { m_level = level; }
+    int level() const;               // real depth, given the layers around
+    Layer* group() const;            // group where this layer is, or null
+    int tileset() const        { return m_tileset; }
+    void setTileset(int id)    { m_tileset = id; }
+    const std::string& uuid() const { return m_uuid; }
+    void setUuid(const std::string& u) { m_uuid = u; }
+    void copyExtra(const Layer* from) { m_kind = from->m_kind; m_level = from->m_level; m_tileset = from->m_tileset; }
+
+    // Visible/editable taking into account the groups
+    bool isVisible() const;
+    bool isEditable() const;
     bool isMovable() const     { return !hasFlags(LayerFlags::LockMove); }
     bool isContinuous() const  { return hasFlags(LayerFlags::Continuous); }
 
@@ -101,6 +124,10 @@ namespace doc {
     Sprite* m_sprite;             // owner of the layer
     LayerFolder* m_parent;        // parent layer
     LayerFlags m_flags;           // stack order cannot be changed
+    LayerKind m_kind = LayerKind::Image;
+    int m_level = 0;
+    int m_tileset = -1;
+    std::string m_uuid;
 
     // Disable assigment
     Layer& operator=(const Layer& other);
@@ -183,5 +210,8 @@ namespace doc {
 
     LayerList m_layers;
   };
+
+  // Real depth of each layer of a flat list
+  std::vector<int> layer_levels(const LayerList& layers);
 
 } // namespace doc

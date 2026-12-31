@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Render Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -17,6 +18,11 @@
 #include "doc/handle_anidir.h"
 #include "doc/image_impl.h"
 #include "gfx/clip.h"
+#include "doc/image_ref.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include "gfx/region.h"
 
 namespace render {
@@ -812,7 +818,8 @@ void Render::renderLayer(
   BlendMode blendMode)
 {
   // we can't read from this layer
-  if (!layer->isVisible())
+  if (!layer->isVisible() || layer->isGroup() ||
+      (layer->isReference() && !m_references))
     return;
 
   gfx::Rect extraArea;
@@ -846,7 +853,11 @@ void Render::renderLayer(
         break;
 
       auto cel = layer->cel(frame);
-      if (cel) {
+      if (cel && layer->isReference()) {
+        if (blendMode == BlendMode::UNSPECIFIED && m_globalOpacity == 255)
+          renderReference(image, static_cast<const LayerImage*>(layer), cel.get(), area, zoom);
+      }
+      else if (cel) {
         Palette* pal = m_sprite->palette(frame);
         const Image* celImage;
         gfx::Point celPos;
@@ -916,13 +927,8 @@ void Render::renderLayer(
       LayerConstIterator it = static_cast<const LayerFolder*>(layer)->getLayerBegin();
       LayerConstIterator end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
 
-      for (; it != end; ++it) {
-        renderLayer(*it, image,
-          area, frame, zoom, compositeImage,
-          render_background,
-          render_transparent,
-          blendMode);
-      }
+      renderLayers(LayerList(it, end), image, area, frame, zoom, compositeImage,
+                   render_background, render_transparent, blendMode, 0);
       break;
     }
 
@@ -941,6 +947,113 @@ void Render::renderLayer(
         compositeImage,
         m_extraCel->opacity(),
         m_extraBlendMode, zoom);
+    }
+  }
+}
+
+// Children of a list that may have groups with their own opacity/blend mode
+void Render::renderLayers(
+  const LayerList& layers, Image* image,
+  const gfx::Clip& area, frame_t frame, Zoom zoom,
+  CompositeImageFunc compositeImage,
+  bool render_background, bool render_transparent,
+  BlendMode blendMode, int depth)
+{
+  // The z-index moves a cel up or down only in its frame
+  LayerList order = layers;
+  bool z = false;
+  for (Layer* l : layers) {
+    auto cel = l->cel(frame);
+    if (cel && cel->data()->zIndex()) z = true;
+  }
+  if (z) {
+    std::vector<std::pair<std::pair<int,int>, Layer*>> k;
+    for (size_t i=0; i<layers.size(); ++i) {
+      auto cel = layers[i]->cel(frame);
+      int n = (cel ? cel->data()->zIndex(): 0);
+      k.push_back(std::make_pair(std::make_pair(int(i)+n, n), layers[i]));
+    }
+    std::stable_sort(k.begin(), k.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i=0; i<k.size(); ++i) order[i] = k[i].second;
+  }
+
+  std::vector<int> level;
+  bool special = false;
+  if (render_transparent && !z && blendMode == BlendMode::UNSPECIFIED && depth < 16 &&
+      image->pixelFormat() != IMAGE_INDEXED && image->pixelFormat() != IMAGE_BITMAP)
+    for (Layer* l : order)
+      if (l->isGroup() && (static_cast<LayerImage*>(l)->opacity() != 255 ||
+                           static_cast<LayerImage*>(l)->blendMode() != BlendMode::NORMAL)) special = true;
+  if (special) level = layer_levels(order);
+
+  for (size_t i=0; i<order.size(); ++i) {
+    if (special) {
+      // The outermost special group that has this layer
+      size_t g = 0;
+      int cur = level[i];
+      for (size_t j=i+1; j<order.size() && cur > 0; ++j)
+        if (level[j] < cur) {
+          cur = level[j];
+          LayerImage* l = static_cast<LayerImage*>(order[j]);
+          if (l->isGroup() && (l->opacity() != 255 || l->blendMode() != BlendMode::NORMAL)) g = j;
+        }
+      if (g) {
+        LayerImage* group = static_cast<LayerImage*>(order[g]);
+        if (group->isVisible() && group->opacity() > 0) {
+          ImageRef tmp(Image::create(image->pixelFormat(), area.size.w, area.size.h));
+          clear_image(tmp.get(), 0);
+          renderLayers(LayerList(order.begin()+i, order.begin()+g), tmp.get(),
+                       gfx::Clip(0, 0, area.srcBounds()), frame, zoom, compositeImage,
+                       render_background, render_transparent, blendMode, depth+1);
+          CompositeImageFunc f = get_image_composition(image->pixelFormat(), tmp->pixelFormat(), Zoom(1, 1));
+          if (f)
+            f(image, tmp.get(), m_sprite->palette(frame),
+              gfx::Clip(area.dst.x, area.dst.y, 0, 0, area.size.w, area.size.h),
+              group->opacity(), group->blendMode(), Zoom(1, 1));
+        }
+        i = g;
+        continue;
+      }
+    }
+    renderLayer(order[i], image, area, frame, zoom, compositeImage,
+                render_background, render_transparent, blendMode);
+  }
+}
+
+// An image with any scale, only to look at it while drawing
+void Render::renderReference(
+  Image* dst, const LayerImage* layer, const Cel* cel,
+  const gfx::Clip& area, Zoom zoom)
+{
+  const Image* im = cel->image();
+  if (dst->pixelFormat() != IMAGE_RGB || !im) return;
+  double x = cel->x(), y = cel->y(), w = im->width(), h = im->height();
+  const auto& p = cel->data()->precise();
+  if (p.size() == 4 && int32_t(p[2]) > 0 && int32_t(p[3]) > 0) {
+    x = int32_t(p[0])/65536.0;
+    y = int32_t(p[1])/65536.0;
+    w = int32_t(p[2])/65536.0;
+    h = int32_t(p[3])/65536.0;
+  }
+  const Palette* pal = m_sprite->palette(cel->frame());
+  BlendFunc blend = get_rgba_blender(layer->blendMode());
+  int t, opacity = MUL_UN8(cel->opacity(), layer->opacity(), t);
+  double scale = zoom.scale();
+  for (int j=0; j<area.size.h; ++j) {
+    int v = int(std::floor(((area.src.y+j+.5)/scale - y) * im->height() / h));
+    int dy = area.dst.y+j;
+    if (v < 0 || v >= im->height() || dy < 0 || dy >= dst->height()) continue;
+    for (int i=0; i<area.size.w; ++i) {
+      int u = int(std::floor(((area.src.x+i+.5)/scale - x) * im->width() / w));
+      int dx = area.dst.x+i;
+      if (u < 0 || u >= im->width() || dx < 0 || dx >= dst->width()) continue;
+      color_t c = im->getPixel(u, v);
+      if (im->pixelFormat() == IMAGE_GRAYSCALE)
+        c = rgba(graya_getv(c), graya_getv(c), graya_getv(c), graya_geta(c));
+      else if (im->pixelFormat() == IMAGE_INDEXED)
+        c = (c == im->maskColor() ? 0: pal->getEntry(c));
+      if (rgba_geta(c))
+        dst->putPixel(dx, dy, blend(dst->getPixel(dx, dy), c, opacity));
     }
   }
 }

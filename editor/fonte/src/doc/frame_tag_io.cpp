@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -13,6 +14,7 @@
 #include "base/serialization.h"
 #include "doc/frame_tag.h"
 #include "doc/string_io.h"
+#include "doc/user_data_io.h"
 
 #include <iostream>
 #include <memory>
@@ -32,6 +34,8 @@ void write_frame_tag(std::ostream& os, const FrameTag* tag)
   write32(os, tag->color());
   write8(os, (int)tag->aniDir());
   write_string(os, tag->name());
+  write16(os, tag->repeat());
+  write_user_data(os, tag->userData());
 }
 
 FrameTag* read_frame_tag(std::istream& is, bool setId)
@@ -42,11 +46,15 @@ FrameTag* read_frame_tag(std::istream& is, bool setId)
   color_t color = read32(is);
   AniDir aniDir = (AniDir)read8(is);
   std::string name = read_string(is);
+  int repeat = read16(is);
+  UserData data = read_user_data(is);
 
   std::unique_ptr<FrameTag> tag(new FrameTag(from, to));
   tag->setColor(color);
   tag->setAniDir(aniDir);
   tag->setName(name);
+  tag->setRepeat(repeat);
+  tag->setUserData(data);
   if (setId)
     tag->setId(id);
   return tag.release();

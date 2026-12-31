@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -56,11 +57,11 @@ bool MergeDownLayerCommand::onEnabled(Context* context)
     return false;
 
   Layer* src_layer = writer.layer();
-  if (!src_layer || !src_layer->isImage())
+  if (!src_layer || !src_layer->isImage() || !src_layer->isEditable())
     return false;
 
   Layer* dst_layer = src_layer->getPrevious();
-  if (!dst_layer || !dst_layer->isImage())
+  if (!dst_layer || !dst_layer->isImage() || !dst_layer->isEditable() || dst_layer->group() != src_layer->group())
     return false;
 
   return true;

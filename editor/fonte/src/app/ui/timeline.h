@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -266,6 +267,15 @@ namespace app {
     Range m_dropRange;
     State m_state;
     std::vector<Layer*> m_layers;
+    std::vector<int> m_levels;     // depth of each layer
+    std::vector<int> m_rows;       // row of each layer (or of its closed group)
+    std::vector<int> m_rowLayers;  // layer of each row, from top to bottom
+    void updateRows();
+    int rowsCount() const { return int(m_rowLayers.size()); }
+    bool hasRow(LayerIndex layer) const;
+    int layerRow(LayerIndex layer) const;
+    LayerIndex rowLayer(int row) const;
+    gfx::Rect groupArrowBounds(LayerIndex layer) const;
     int m_separator_x;
     int m_separator_w;
     int m_origFrames;

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -16,6 +17,7 @@
 #include "doc/layer_index.h"
 #include "doc/object.h"
 #include "doc/pixel_format.h"
+#include "doc/tiles.h"
 #include "doc/sprite_position.h"
 #include "gfx/rect.h"
 
@@ -142,6 +144,10 @@ namespace doc {
     void remapImages(frame_t frameFrom, frame_t frameTo, const Remap& remap);
     void pickCels(int x, int y, frame_t frame, int opacityThreshold, CelList& cels) const;
 
+    // Tilesets, slices and other data of the file. Never null.
+    const SpriteExtraRef& extra() const { return m_extra; }
+    void setExtra(const SpriteExtraRef& extra) { m_extra = extra; }
+
     ////////////////////////////////////////
     // Iterators
 
@@ -168,6 +174,7 @@ namespace doc {
     color_t m_transparentColor;
 
     FrameTags m_frameTags;
+    SpriteExtraRef m_extra = std::make_shared<SpriteExtra>();
 
     // Disable default constructor and copying
     Sprite();

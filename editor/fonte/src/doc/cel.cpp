@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -39,6 +40,8 @@ std::shared_ptr<Cel> Cel::createCopy(std::shared_ptr<const Cel> other)
   auto cel = std::make_shared<Cel>(other->frame(), ImageRef(Image::createCopy(other->image())));
   cel->setPosition(other->position());
   cel->setOpacity(other->opacity());
+  cel->data()->copyExtra(other->data());
+  cel->data()->setUserData(other->data()->userData());
   return cel;
 }
 

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016  David Capello
 // LibreSprite | Copyright (C) 2021-2026  LibreSprite contributors
 //
@@ -60,7 +61,7 @@ protected:
 
 DevConsoleView::DevConsoleView()
   : Box(VERTICAL)
-  , m_textBox("Welcome to LibreSprite Scripting Console\n(Experimental)", LEFT)
+  , m_textBox("Console de scripts\n(Experimental)", LEFT)
   , m_label(">")
   , m_entry(new CommmandEntry)
 {

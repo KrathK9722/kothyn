@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -57,6 +58,7 @@ frame_t calculate_next_frame(
       while (frame < first) frame += frameRange;
       break;
 
+    case AniDir::PING_PONG_REVERSE:
     case AniDir::PING_PONG: {
       bool invertPingPong;
       if (frameDelta < 0) {

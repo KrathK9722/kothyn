@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -31,6 +32,10 @@ void write_celdata(std::ostream& os, const CelData* celdata)
   write8(os, celdata->opacity());
   write32(os, celdata->image()->id());
   write_user_data(os, celdata->userData());
+  write16(os, uint16_t(int16_t(celdata->zIndex())));
+  write8(os, celdata->precise().size());
+  for (uint32_t v : celdata->precise()) write32(os, v);
+  write_tile_grid(os, celdata->grid().get());
 }
 
 CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
@@ -41,6 +46,10 @@ CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
   int opacity = read8(is);
   ObjectId imageId = read32(is);
   UserData userData = read_user_data(is);
+  int z = int16_t(read16(is));
+  std::vector<uint32_t> precise(read8(is));
+  for (auto& v : precise) v = read32(is);
+  TileGridRef grid = read_tile_grid(is);
 
   ImageRef image(subObjects->getImageRef(imageId));
   if (!image)
@@ -50,6 +59,9 @@ CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
   celdata->setPosition(x, y);
   celdata->setOpacity(opacity);
   celdata->setUserData(userData);
+  celdata->setZIndex(z);
+  celdata->setPrecise(precise);
+  celdata->setGrid(grid);
   if (setId)
     celdata->setId(id);
   return celdata.release();

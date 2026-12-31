@@ -23,6 +23,8 @@
 #include "ui/alert.h"
 #include "ui/widget.h"
 
+#include "app/tiles.h"
+
 namespace app {
 
 class RemoveLayerCommand : public Command {
@@ -44,6 +46,11 @@ RemoveLayerCommand::RemoveLayerCommand()
 
 bool RemoveLayerCommand::onEnabled(Context* context)
 {
+  {
+    const Site site = context->activeSite();
+    if (site.layer() && site.layer()->isGroup())
+      return true;
+  }
   return context->checkFlags(ContextFlags::ActiveDocumentIsWritable |
                              ContextFlags::HasActiveSprite |
                              ContextFlags::HasActiveLayer |
@@ -52,6 +59,14 @@ bool RemoveLayerCommand::onEnabled(Context* context)
 
 void RemoveLayerCommand::onExecute(Context* context)
 {
+  {
+    const Site site = context->activeSite();
+    if (site.layer() && site.layer()->isGroup() && layer_hook) {
+      layer_hook("tira", int(site.sprite()->layerToIndex(site.layer())), 0);
+      return;
+    }
+  }
+
   std::string layer_name;
   ContextWriter writer(context);
   Document* document(writer.document());

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Document Library
 // Aseprite    | Copyright (C) 2001-2015 David Capello
 // LibreSprite | Copyright (C) 2026      LibreSprite contributors
@@ -73,6 +74,51 @@ Layer* Layer::getNext() const
     }
   }
   return NULL;
+}
+
+std::vector<int> layer_levels(const LayerList& layers)
+{
+  std::vector<int> r(layers.size(), 0);
+  int allowed = 0;
+  for (int i=int(layers.size())-1; i>=0; --i) {
+    r[i] = std::max(0, std::min(layers[i]->rawLevel(), allowed));
+    allowed = r[i] + (layers[i]->isGroup() ? 1: 0);
+  }
+  return r;
+}
+
+Layer* Layer::group() const
+{
+  if (!m_parent || m_level <= 0) return nullptr;
+  const LayerList& l = m_parent->getLayersList();
+  std::vector<int> v = layer_levels(l);
+  size_t i = std::find(l.begin(), l.end(), this) - l.begin();
+  if (i >= l.size()) return nullptr;
+  for (size_t j=i+1; j<l.size(); ++j)
+    if (v[j] < v[i]) return l[j];
+  return nullptr;
+}
+
+int Layer::level() const
+{
+  int n = 0;
+  for (Layer* g = group(); g; g = g->group()) ++n;
+  return n;
+}
+
+bool Layer::isVisible() const
+{
+  if (!hasFlags(LayerFlags::Visible)) return false;
+  Layer* g = group();
+  return !g || g->isVisible();
+}
+
+bool Layer::isEditable() const
+{
+  if (!hasFlags(LayerFlags::Editable) || isGroup() || isReference()) return false;
+  for (Layer* g = group(); g; g = g->group())
+    if (!g->hasFlags(LayerFlags::Editable)) return false;
+  return true;
 }
 
 std::shared_ptr<Cel> Layer::cel(frame_t frame) const

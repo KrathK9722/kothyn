@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -41,6 +42,11 @@ void write_layer(std::ostream& os, const Layer* layer)
 
   write32(os, static_cast<int>(layer->flags())); // Flags
   write16(os, static_cast<int>(layer->type()));  // Type
+
+  write8(os, int(layer->kind()));
+  write16(os, layer->rawLevel());
+  write32(os, layer->tileset());
+  write_string(os, layer->uuid());
 
   switch (layer->type()) {
 
@@ -109,6 +115,10 @@ Layer* read_layer(std::istream& is, SubObjectsFromSprite* subObjects)
   std::string name = read_string(is);
   uint32_t flags = read32(is);                     // Flags
   uint16_t layer_type = read16(is);                // Type
+  LayerKind kind = LayerKind(read8(is));
+  int level = read16(is);
+  int tileset = int(read32(is));
+  std::string uuid = read_string(is);
   std::unique_ptr<Layer> layer;
 
   switch (static_cast<ObjectType>(layer_type)) {
@@ -176,6 +186,10 @@ Layer* read_layer(std::istream& is, SubObjectsFromSprite* subObjects)
     layer->setName(name);
     layer->setFlags(static_cast<LayerFlags>(flags));
     layer->setId(id);
+    layer->setKind(kind);
+    layer->setLevel(level);
+    layer->setTileset(tileset);
+    layer->setUuid(uuid);
     layer->setUserData(userData);
   }
 

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -283,6 +284,7 @@ void Document::copyLayerContent(const Layer* sourceLayer0, Document* destDoc, La
   destLayer0->setName(sourceLayer0->name());
   destLayer0->setFlags(dstFlags);
   destLayer0->setUserData(sourceLayer0->userData());
+  destLayer0->copyExtra(sourceLayer0);
 
   if (sourceLayer0->isImage() && destLayer0->isImage()) {
     const LayerImage* sourceLayer = static_cast<const LayerImage*>(sourceLayer0);
@@ -375,6 +377,8 @@ Document* Document::duplicate(DuplicateType type) const
   // Copy frames duration
   for (frame_t i(0); i < sourceSprite->totalFrames(); ++i)
     spriteCopy->setFrameDuration(i, sourceSprite->frameDuration(i));
+
+  spriteCopy->setExtra(sourceSprite->extra());
 
   // Copy frame tags
   for (const FrameTag* tag : sourceSprite->frameTags())

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -73,6 +74,7 @@ std::shared_ptr<Cel> create_cel_copy(std::shared_ptr<const Cel> srcCel,
 
   dstCel->setPosition(srcCel->position());
   dstCel->setOpacity(srcCel->opacity());
+  dstCel->data()->copyExtra(srcCel->data());
   dstCel->data()->setUserData(srcCel->data()->userData());
 
   return dstCel;

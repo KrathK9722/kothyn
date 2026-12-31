@@ -1,0 +1,998 @@
+// Ponte, segunda parte: grupos, blocos (tilemap), fatias, filtros, referência e exportação.
+// Parte do LibreSprite modificado: GPL versão 2.
+#include "app/cmd/add_cel.h"
+#include "app/cmd/add_layer.h"
+#include "app/tiles.h"
+#include "app/util/create_cel_copy.h"
+#include "doc/primitives.h"
+#include "render/quantization.h"
+#include "render/render.h"
+#include "gfx/clip.h"
+#include <algorithm>
+#include <cstdlib>
+#include <map>
+#include <memory>
+#include <set>
+
+typedef std::vector<doc::SliceKey> Chaves;
+static std::vector<std::string> corta(const std::string& s, char c) {
+  std::vector<std::string> v(1);
+  for (char x : s) if (x == c) v.emplace_back(); else v.back() += x;
+  return v;
+}
+static std::vector<int> numeros(const std::string& s) {
+  std::vector<int> v;
+  if (!s.empty()) for (auto& x : corta(s, ',')) v.push_back(std::atoi(x.c_str()));
+  return v;
+}
+static app::Document* docAt() { return pronto() ? UIContext::instance()->activeDocument() : nullptr; }
+
+// Uma mudança no desenho aberto, que entra no desfazer. "f" devolve falso para desistir.
+template<typename F> static bool muda(const char* nome, F f) {
+  auto ctx = UIContext::instance();
+  auto d = docAt();
+  if (!d || !d->sprite()) return false;
+  bool ok = false;
+  try {
+    ContextWriter w(ctx, 500);
+    Transaction tr(ctx, nome, ModifyDocument);
+    DocumentApi api = d->getApi(tr);
+    ok = f(d->sprite(), tr, api);
+    if (ok) tr.commit();
+  } catch (const std::exception&) { return false; }
+  update_screen_for_document(d);
+  return ok;
+}
+
+typedef std::vector<std::pair<doc::Layer*, int>> Ordem;      // camada e nível, de baixo para cima
+static Ordem ordemDe(doc::Sprite* s) {
+  Ordem o;
+  const auto& l = s->folder()->getLayersList();
+  auto v = doc::layer_levels(l);
+  for (size_t i = 0; i < l.size(); ++i) o.push_back({ l[i], v[i] });
+  return o;
+}
+// Primeira camada do bloco: num grupo, a mais de baixo que está dentro dele.
+static int comeco(const Ordem& o, int g) {
+  int i = g;
+  if (o[g].first->isGroup()) while (i > 0 && o[i - 1].second > o[g].second) --i;
+  return i;
+}
+static void poeOrdem(doc::Sprite* s, Transaction& tr, const Ordem& o, std::function<void(SpriteSwap::Lay&, doc::Layer*)> mexe = nullptr) {
+  auto sw = std::make_shared<SpriteSwap>();
+  sw->sprite = s->id();
+  for (auto& x : o) {
+    SpriteSwap::Lay l { x.first->id(), int(x.first->kind()), x.second, x.first->tileset(), int(x.first->flags()) };
+    if (mexe) mexe(l, x.first);
+    sw->layers.push_back(l);
+  }
+  sw->swap();
+  tr.execute(new cmd::SwapSprite(sw));
+}
+static void poeExtra(doc::Sprite* s, Transaction& tr, std::shared_ptr<doc::SpriteExtra> e) {
+  auto sw = std::make_shared<SpriteSwap>();
+  sw->sprite = s->id();
+  sw->extra = e;
+  sw->swap();
+  tr.execute(new cmd::SwapSprite(sw));
+}
+static std::shared_ptr<doc::SpriteExtra> copiaExtra(doc::Sprite* s) { return std::make_shared<doc::SpriteExtra>(*s->extra()); }
+
+static bool acaoCamada(const std::string& q, int a, int b, const std::string& t) {
+  auto ctx = UIContext::instance();
+  auto e = ctx->activeEditor();
+  auto s0 = docAt() ? docAt()->sprite() : nullptr;
+  if (!s0 || !e) return false;
+  Ordem o = ordemDe(s0);
+  int n = int(o.size());
+  if (q == "abre") {                                     // recolher um grupo não muda o desenho
+    if (a >= 0 && a < n) o[a].first->switchFlags(doc::LayerFlags::Collapsed, b != 0);
+    return true;
+  }
+  auto vale = [&](int i) { return i >= 0 && i < n; };
+  auto bloco = [&](int de, int ate, int para, int nivel) {  // leva [de, ate] para antes de "para"
+    Ordem m(o.begin() + de, o.begin() + ate + 1), r;
+    int dif = nivel - o[ate].second;
+    for (auto& x : m) x.second += dif;
+    for (int i = 0; i <= n; ++i) {
+      if (i == para) r.insert(r.end(), m.begin(), m.end());
+      if (i < n && (i < de || i > ate)) r.push_back(o[i]);
+    }
+    return r;
+  };
+  if (q == "grupoNovo") {                                // junta de a até b
+    if (!vale(a) || !vale(b)) return true;
+    int de = comeco(o, std::min(a, b)), ate = std::max(a, b), nv = 999;
+    for (int i = de; i <= ate; ++i) {
+      if (o[i].first->isBackground()) { if (i == de && de < ate) { ++de; continue; } return true; }
+      nv = std::min(nv, o[i].second);
+    }
+    for (bool m = true; m;) {                             // não corta um grupo no meio
+      m = false;
+      for (int i = de; i <= ate; ++i) if (o[i].first->isGroup() && comeco(o, i) < de) { de = comeco(o, i); m = true; }
+      while (o[ate].second > nv && ate + 1 < n) { ++ate; m = true; }
+    }
+    doc::LayerImage* g = nullptr;
+    muda("Grupo novo", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      g = new doc::LayerImage(s);
+      g->setKind(doc::LayerKind::Group);
+      g->setName(t.empty() ? "Grupo" : t);
+      g->setLevel(nv);
+      api.addLayer(s->folder(), g, o[ate].first);
+      Ordem r;
+      for (int i = 0; i < n; ++i) {
+        r.push_back({ o[i].first, o[i].second + (i >= de && i <= ate ? 1 : 0) });
+        if (i == ate) r.push_back({ g, nv });
+      }
+      poeOrdem(s, tr, r);
+      return true;
+    });
+    return true;
+  }
+  if (q == "grupoVazio" || q == "blocosNova") {
+    doc::LayerImage* g = nullptr;
+    muda(q == "grupoVazio" ? "Grupo novo" : "Camada de blocos nova", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      auto p = corta(t, '\t');                             // nome, largura, altura, conjunto que já existe
+      g = new doc::LayerImage(s);
+      auto at = e->layer();
+      bool dentro = at && at->isGroup() && !at->hasFlags(doc::LayerFlags::Collapsed);
+      g->setLevel(at ? at->level() + (dentro ? 1 : 0) : 0);
+      if (q == "grupoVazio") { g->setKind(doc::LayerKind::Group); g->setName(p[0].empty() ? "Grupo" : p[0]); }
+      else {
+        int id = p.size() > 3 ? std::atoi(p[3].c_str()) : -1;
+        if (!s->extra()->set(id)) {
+          auto x = copiaExtra(s);
+          auto c = std::make_shared<doc::Tileset>();
+          id = 0;
+          for (auto& y : x->sets) id = std::max(id, y->id + 1);
+          c->id = id;
+          c->name = p[0];
+          c->tw = std::max(1, std::min(1024, std::atoi(p[1].c_str())));
+          c->th = std::max(1, std::min(1024, std::atoi(p[2].c_str())));
+          c->tiles.push_back(empty_tile(*c, s->pixelFormat(), s->transparentColor()));
+          x->sets.push_back(c);
+          poeExtra(s, tr, x);
+        }
+        g->setKind(doc::LayerKind::Tilemap);
+        g->setTileset(id);
+        g->setName(p[0].empty() ? "Blocos" : p[0]);
+        auto c = s->extra()->set(id);
+        Preferences::instance().document(docAt()).grid.bounds(gfx::Rect(0, 0, c->tw, c->th));
+      }
+      api.addLayer(s->folder(), g, dentro ? at->getPrevious() : at);
+      return true;
+    });
+    if (g) e->setLayer(g);
+    return true;
+  }
+  if (!vale(a)) return false;
+  auto l = o[a].first;
+  if (q == "grupoDesfaz") {
+    if (!l->isGroup()) return true;
+    int de = comeco(o, a);
+    muda("Desfazer grupo", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+      if (s->countLayers() < 2) return false;
+      for (int i = de; i < a; ++i) --o[i].second;
+      poeOrdem(s, tr, o);
+      if (e->layer() == l) e->setLayer(o[a ? a - 1 : a + 1].first);
+      api.removeLayer(l);
+      return true;
+    });
+    return true;
+  }
+  if (q == "tira" && l->isGroup()) {
+    int de = comeco(o, a);
+    if (a - de + 1 >= n) return true;
+    muda("Excluir grupo", [&](doc::Sprite*, Transaction&, DocumentApi& api) {
+      e->setLayer(o[de ? de - 1 : a + 1].first);
+      for (int i = a; i >= de; --i) api.removeLayer(o[i].first);
+      return true;
+    });
+    return true;
+  }
+  if (q == "duplica") {
+    int de = comeco(o, a);
+    doc::Layer* nova = nullptr;
+    muda("Duplicar camada", [&](doc::Sprite* s, Transaction&, DocumentApi& api) {
+      doc::Layer* dep = l;
+      for (int i = de; i <= a; ++i) {
+        auto c = new doc::LayerImage(s);
+        docAt()->copyLayerContent(o[i].first, docAt(), c);
+        c->setBackground(false); c->setMovable(true);
+        c->setLevel(o[i].second);
+        if (i == a) c->setName(c->name() + " (cópia)");
+        api.addLayer(s->folder(), c, dep);
+        dep = nova = c;
+      }
+      return true;
+    });
+    if (nova) e->setLayer(nova);
+    return true;
+  }
+  if (q == "leva" || q == "sobe" || q == "desce") {
+    if (l->isBackground()) return true;
+    int de = comeco(o, a), nv = o[a].second;
+    Ordem r;
+    auto soNivel = [&](int v) { r = o; for (int i = de; i <= a; ++i) r[i].second += v - nv; };
+    if (q == "sobe") {
+      int k = a + 1;
+      if (k >= n) return true;
+      if (o[k].second < nv) r = bloco(de, a, k + 1, o[k].second);
+      else if (o[k].second > nv || o[k].first->isGroup()) soNivel(nv + 1);
+      else r = bloco(de, a, k + 1, nv);
+    }
+    else if (q == "desce") {
+      int k = de - 1;
+      if (k < 0 || o[k].second < nv || o[k].first->isBackground()) { if (!nv) return true; soNivel(nv - 1); }
+      else if (o[k].first->isGroup()) r = bloco(de, a, k, nv + 1);
+      else r = bloco(de, a, k, nv);
+    }
+    else {
+      if (!vale(b) || (b >= de && b <= a)) return true;
+      auto z = o[b];
+      if (z.first->isGroup()) r = bloco(de, a, b, z.second + 1);
+      else if (b > a || z.first->isBackground()) r = bloco(de, a, b + 1, z.second);
+      else r = bloco(de, a, b, z.second);
+    }
+    muda("Mover camada", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) { poeOrdem(s, tr, r); return true; });
+    return true;
+  }
+  if (q == "referencia") {
+    muda("Camada de referência", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+      poeOrdem(s, tr, o, [&](SpriteSwap::Lay& x, doc::Layer* y) { if (y == l) x.flags = b ? x.flags | int(doc::LayerFlags::Reference) : x.flags & ~int(doc::LayerFlags::Reference); });
+      return true;
+    });
+    return true;
+  }
+  auto im = static_cast<doc::LayerImage*>(l);
+  if (q == "z") {                                          // ordem só neste quadro
+    auto c = l->cel(b);
+    if (!c) return true;
+    muda("Ordem no quadro", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+      auto sw = std::make_shared<SpriteSwap>();
+      sw->sprite = s->id();
+      sw->keep(c->data());
+      c->data()->setZIndex(std::max(-999, std::min(999, std::atoi(t.c_str()))));
+      tr.execute(new cmd::SwapSprite(sw));
+      return true;
+    });
+    return true;
+  }
+  if (q == "virarBlocos" || q == "virarImagem") {
+    auto p = numeros(t);
+    muda(q == "virarBlocos" ? "Virar camada de blocos" : "Virar camada comum", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+      auto sw = std::make_shared<SpriteSwap>();
+      sw->sprite = s->id();
+      int id = -1;
+      if (q == "virarBlocos") {
+        if (p.size() < 2 || l->isGroup() || l->isBackground() || l->isTilemap()) return false;
+        auto x = copiaExtra(s);
+        auto c = std::make_shared<doc::Tileset>();
+        id = 0;
+        for (auto& y : x->sets) id = std::max(id, y->id + 1);
+        c->id = id;
+        c->name = l->name();
+        c->tw = std::max(1, std::min(1024, p[0]));
+        c->th = std::max(1, std::min(1024, p[1]));
+        if (p.size() > 2 && p[2]) c->flags |= 8 | 16 | 32;
+        c->tiles.push_back(empty_tile(*c, s->pixelFormat(), s->transparentColor()));
+        x->sets.push_back(c);
+        sw->extra = x;
+        Preferences::instance().document(docAt()).grid.bounds(gfx::Rect(0, 0, c->tw, c->th));
+      }
+      for (auto it = im->getCelBegin(); it != im->getCelEnd(); ++it) {
+        auto d = (*it)->data();
+        sw->cels.push_back({ d->id(), d->imageRef(), d->position(), nullptr, d->zIndex(), d->opacity() });
+      }
+      for (auto& x : o)
+        sw->layers.push_back({ x.first->id(), int(x.first == l ? (id < 0 ? doc::LayerKind::Image : doc::LayerKind::Tilemap) : x.first->kind()),
+                               x.second, x.first == l ? id : x.first->tileset(), int(x.first->flags()) });
+      sw->swap();
+      tr.execute(new cmd::SwapSprite(sw));
+      return true;
+    });
+    return true;
+  }
+  return false;
+}
+
+/* ---------- blocos ---------- */
+static doc::LayerImage* camBlocos() {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  auto l = e ? e->layer() : nullptr;
+  return l && l->isTilemap() && e->sprite()->extra()->set(l->tileset()) ? static_cast<doc::LayerImage*>(l) : nullptr;
+}
+static int resto(int a, int b) { a %= b; return a < 0 ? a + b : a; }
+static int divb(int a, int b) { return (a - resto(a, b)) / b; }
+static gfx::Point origem(doc::LayerImage* l, doc::frame_t f, const doc::Tileset& s) {
+  auto c = l->cel(f);
+  auto g = c ? c->data()->grid() : nullptr;
+  return g ? gfx::Point(resto(g->pos.x, s.tw), resto(g->pos.y, s.th)) : gfx::Point(0, 0);
+}
+static uint32_t blocoEm(doc::LayerImage* l, doc::frame_t f, const doc::Tileset& s, int cx, int cy) {
+  auto c = l->cel(f);
+  auto g = c ? c->data()->grid() : nullptr;
+  if (!g) return 0;
+  return g->at(cx - divb(g->pos.x, s.tw), cy - divb(g->pos.y, s.th));
+}
+typedef std::map<std::pair<int, int>, uint32_t> Casas;
+static void poeCasas(doc::Sprite* s, doc::LayerImage* l, doc::frame_t f, const Casas& m) {
+  auto c = l->cel(f);
+  auto set = s->extra()->set(l->tileset());
+  auto g0 = c->data()->grid();
+  auto g = std::make_shared<doc::TileGrid>();
+  int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = x1;
+  if (g0) { x0 = divb(g0->pos.x, set->tw); y0 = divb(g0->pos.y, set->th); x1 = x0 + g0->w - 1; y1 = y0 + g0->h - 1; }
+  for (auto& k : m) { x0 = std::min(x0, k.first.first); x1 = std::max(x1, k.first.first); y0 = std::min(y0, k.first.second); y1 = std::max(y1, k.first.second); }
+  auto og = origem(l, f, *set);
+  g->w = x1 - x0 + 1; g->h = y1 - y0 + 1;
+  g->pos = gfx::Point(og.x + x0 * set->tw, og.y + y0 * set->th);
+  for (int y = y0; y <= y1; ++y)
+    for (int x = x0; x <= x1; ++x) {
+      auto k = m.find({ x, y });
+      uint32_t v = k != m.end() ? k->second : blocoEm(l, f, *set, x, y);
+      if ((v & doc::kTileId) >= set->tiles.size() || !(v & doc::kTileId)) v = 0;
+      g->t.push_back(v);
+    }
+  auto im = render_tile_grid(*g, *set, s->pixelFormat(), s->transparentColor());
+  g->image = im->id();
+  g->version = im->version();
+  c->data()->setImage(im);
+  c->data()->setPosition(g->pos);
+  c->data()->setGrid(g);
+}
+struct Traco { std::unique_ptr<Transaction> tr; SpriteSwapRef sw; app::Document* d; doc::LayerImage* l; doc::frame_t f; };
+static std::unique_ptr<Traco> traco;
+static void tracoFim(bool vale) {
+  if (!traco) return;
+  auto d = traco->d;
+  try {
+    traco->tr->execute(new cmd::SwapSprite(traco->sw));
+    if (vale) traco->tr->commit();
+  } catch (...) { }
+  traco.reset();
+  update_screen_for_document(d);
+}
+static bool tracoComeca(doc::LayerImage* l) {
+  auto ctx = UIContext::instance();
+  auto s = l->sprite();
+  if (!l->isEditable() || !l->isVisible()) return false;
+  tracoFim(true);
+  auto t = std::make_unique<Traco>();
+  t->d = docAt(); t->l = l; t->f = ctx->activeEditor()->frame();
+  t->tr.reset(new Transaction(ctx, "Colocar blocos", ModifyDocument));
+  auto set = s->extra()->set(l->tileset());
+  if (!l->cel(t->f)) {
+    auto g = std::make_shared<doc::TileGrid>();
+    g->w = g->h = 1; g->t.push_back(0);
+    auto im = render_tile_grid(*g, *set, s->pixelFormat(), s->transparentColor());
+    auto c = std::make_shared<doc::Cel>(t->f, im);
+    g->image = im->id(); g->version = im->version();
+    c->data()->setGrid(g);
+    t->tr->execute(new cmd::AddCel(l, c));
+  }
+  t->sw = std::make_shared<SpriteSwap>();
+  t->sw->sprite = s->id();
+  t->sw->keep(l->cel(t->f)->data());
+  traco = std::move(t);
+  return true;
+}
+// Troca os números dos blocos em todo lugar que usa o conjunto. novo[i] = número novo (0 = some).
+static void renumera(doc::Sprite* s, Transaction& tr, int id, std::shared_ptr<doc::Tileset> set, const std::vector<int>& novo) {
+  auto x = copiaExtra(s);
+  for (auto& y : x->sets) if (y->id == id) y = set;
+  poeExtra(s, tr, x);
+  auto sw = std::make_shared<SpriteSwap>();
+  sw->sprite = s->id();
+  std::set<doc::CelData*> visto;
+  for (auto l : s->folder()->getLayersList()) {
+    if (!l->isTilemap() || l->tileset() != id) continue;
+    auto li = static_cast<doc::LayerImage*>(l);
+    for (auto it = li->getCelBegin(); it != li->getCelEnd(); ++it) {
+      auto d = (*it)->data();
+      if (!d->grid() || !visto.insert(d).second) continue;
+      auto g = std::make_shared<doc::TileGrid>(*d->grid());
+      for (auto& v : g->t) {
+        int k = int(v & doc::kTileId), m = k < int(novo.size()) ? novo[k] : 0;
+        v = m ? uint32_t(m) | (v & ~doc::kTileId) : 0;
+      }
+      auto im = render_tile_grid(*g, *set, s->pixelFormat(), s->transparentColor());
+      g->image = im->id(); g->version = im->version();
+      sw->keep(d);
+      d->setImage(im); d->setGrid(g);
+    }
+  }
+  tr.execute(new cmd::SwapSprite(sw));
+}
+static std::vector<int> usosDe(doc::Sprite* s, int id) {
+  auto set = s->extra()->set(id);
+  std::vector<int> u(set ? set->tiles.size() : 0);
+  for (auto l : s->folder()->getLayersList()) {
+    if (!l->isTilemap() || l->tileset() != id) continue;
+    auto li = static_cast<doc::LayerImage*>(l);
+    for (auto it = li->getCelBegin(); it != li->getCelEnd(); ++it)
+      if (auto g = (*it)->data()->grid()) for (auto v : g->t) if ((v & doc::kTileId) < u.size()) ++u[v & doc::kTileId];
+  }
+  return u;
+}
+static bool acaoBloco(const std::string& q, int a, int b, const std::string& t) {
+  if (q == "modoBlocos") { tile_mode = TileMode(std::max(0, std::min(2, a))); return true; }
+  auto l = camBlocos();
+  if (!l) return false;
+  auto s0 = l->sprite();
+  int id = l->tileset();
+  auto velho = s0->extra()->set(id);
+  int n = int(velho->tiles.size());
+  auto set = std::make_shared<doc::Tileset>(*velho);
+  set->tileData.resize(n);
+  auto guarda = [&](const char* nome) {
+    muda(nome, [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+      auto x = copiaExtra(s);
+      for (auto& y : x->sets) if (y->id == id) y = set;
+      poeExtra(s, tr, x);
+      return true;
+    });
+  };
+  if (q == "blocoNovo" || q == "blocoDupl") {
+    set->tiles.push_back(q == "blocoNovo" || a < 1 || a >= n ? empty_tile(*set, s0->pixelFormat(), s0->transparentColor()) : doc::ImageRef(doc::Image::createCopy(velho->tiles[a].get())));
+    set->tiles.back()->setMaskColor(s0->transparentColor());
+    set->tileData.emplace_back();
+    guarda("Bloco novo");
+  }
+  else if (q == "blocoTira" || q == "blocoLimpa" || q == "blocoLeva") {
+    std::vector<int> ordem, novo(n, 0);
+    if (q == "blocoLeva") {
+      if (a < 1 || a >= n || b < 1 || b >= n || a == b) return true;
+      for (int i = 0; i < n; ++i) ordem.push_back(i);
+      ordem.erase(ordem.begin() + a);
+      ordem.insert(ordem.begin() + b, a);
+    }
+    else {
+      auto u = usosDe(s0, id);
+      for (int i = 0; i < n; ++i) if (!i || (q == "blocoTira" ? i != a : u[i] > 0)) ordem.push_back(i);
+      if (int(ordem.size()) == n) return true;
+    }
+    set->tiles.clear(); set->tileData.clear();
+    for (size_t i = 0; i < ordem.size(); ++i) {
+      novo[ordem[i]] = int(i);
+      set->tiles.push_back(velho->tiles[ordem[i]]);
+      set->tileData.push_back(ordem[i] < int(velho->tileData.size()) ? velho->tileData[ordem[i]] : doc::UserData());
+    }
+    muda(q == "blocoLeva" ? "Mudar ordem dos blocos" : "Excluir blocos", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) { renumera(s, tr, id, set, novo); return true; });
+  }
+  else if (q == "conjunto") {                              // nome, número do primeiro, reconhecer virados
+    auto p = corta(t, '\t');
+    if (p.size() < 3) return true;
+    set->name = p[0]; set->base = std::atoi(p[1].c_str());
+    set->flags = (set->flags & ~56u) | (p[2] == "1" ? 56u : 0u);
+    guarda("Conjunto de blocos");
+  }
+  else return false;
+  return true;
+}
+
+/* ---------- fatias ---------- */
+static bool acaoFatia(const std::string& q, int a, int b, const std::string& t) {
+  if (q != "fatiaNova" && q != "fatiaMuda" && q != "fatiaTira" && q != "fatiaGrade") return false;
+  muda("Fatias", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+    auto x = copiaExtra(s);
+    int id = 0;
+    for (auto& f : x->slices) id = std::max(id, f.id);
+    auto p = corta(t, '\t');                               // nome, tipo, chave nova, x,y,l,a,cx,cy,cl,ca,px,py
+    if (q == "fatiaGrade") {
+      auto v = numeros(p.back());
+      if (v.size() < 2 || v[0] < 1 || v[1] < 1) return false;
+      int k = 0;
+      for (int y = 0; y + v[1] <= s->height(); y += v[1])
+        for (int w = 0; w + v[0] <= s->width(); w += v[0]) {
+          if (++k > 2000) return false;
+          doc::Slice f; f.id = ++id; f.name = p[0] + " " + std::to_string(k);
+          doc::SliceKey c; c.x = w; c.y = y; c.w = v[0]; c.h = v[1];
+          f.keys.push_back(c); x->slices.push_back(f);
+        }
+      poeExtra(s, tr, x);
+      return true;
+    }
+    if (q == "fatiaTira") x->slices.erase(std::remove_if(x->slices.begin(), x->slices.end(), [&](const doc::Slice& f) { return f.id == a; }), x->slices.end());
+    else {
+      auto v = numeros(p.back());
+      if (p.size() < 4 || v.size() < 10) return false;
+      doc::SliceKey k;
+      k.x = v[0]; k.y = v[1]; k.w = std::max(1, v[2]); k.h = std::max(1, v[3]);
+      k.cx = v[4]; k.cy = v[5]; k.cw = v[6]; k.ch = v[7]; k.px = v[8]; k.py = v[9];
+      doc::Slice* f = nullptr;
+      if (q == "fatiaNova") { x->slices.emplace_back(); f = &x->slices.back(); f->id = id + 1; f->keys.push_back(k); }
+      else {
+        for (auto& y : x->slices) if (y.id == a) f = &y;
+        if (!f) return false;
+        doc::SliceKey* at = nullptr;
+        for (auto& y : f->keys) if (y.frame <= b) at = &y;
+        if (p[2] == "1" && (!at || at->frame != b)) {
+          k.frame = b; f->keys.push_back(k);
+          std::sort(f->keys.begin(), f->keys.end(), [](const doc::SliceKey& m, const doc::SliceKey& n) { return m.frame < n.frame; });
+        }
+        else if (at) { k.frame = at->frame; *at = k; }
+        else f->keys.insert(f->keys.begin(), k);
+      }
+      f->name = p[0]; f->flags = std::atoi(p[1].c_str()) & 3;
+    }
+    poeExtra(s, tr, x);
+    return true;
+  });
+  return true;
+}
+
+/* ---------- filtros com prévia ---------- */
+static SpriteSwapRef filtroAntes;
+static app::Document* filtroDoc = nullptr;
+static int grampo(double v) { return v < 0 ? 0 : v > 255 ? 255 : int(v + .5); }
+static doc::color_t matiz(doc::color_t c, const std::vector<int>& p) {
+  double r = doc::rgba_getr(c) / 255., g = doc::rgba_getg(c) / 255., b = doc::rgba_getb(c) / 255.;
+  double M = std::max({ r, g, b }), m = std::min({ r, g, b }), d = M - m, l = (M + m) / 2, h = 0, s = 0;
+  if (d > 0) {
+    s = d / (1 - std::fabs(2 * l - 1));
+    h = M == r ? std::fmod((g - b) / d + 6, 6) : M == g ? (b - r) / d + 2 : (r - g) / d + 4;
+  }
+  h = std::fmod(h + p[0] / 60. + 12, 6);
+  s = std::max(0., std::min(1., p[1] >= 0 ? s + (d > 0 ? (1 - s) * p[1] / 100. : 0) : s * (1 + p[1] / 100.)));
+  l = p[2] >= 0 ? l + (1 - l) * p[2] / 100. : l * (1 + p[2] / 100.);
+  double C = (1 - std::fabs(2 * l - 1)) * s, X = C * (1 - std::fabs(std::fmod(h, 2) - 1)), z = l - C / 2;
+  double q[6][3] = { { C, X, 0 }, { X, C, 0 }, { 0, C, X }, { 0, X, C }, { X, 0, C }, { C, 0, X } };
+  int i = std::min(5, int(h));
+  return doc::rgba(grampo((q[i][0] + z) * 255), grampo((q[i][1] + z) * 255), grampo((q[i][2] + z) * 255), doc::rgba_geta(c));
+}
+static void filtroVolta() {
+  if (!filtroAntes) return;
+  filtroAntes->swap();
+  filtroAntes.reset();
+  if (filtroDoc) update_screen_for_document(filtroDoc);
+}
+// onde: 0 este quadro da camada, 1 a camada inteira, 2 todas as camadas deste quadro, 3 tudo
+static void filtroAplica(const std::string& nome, const std::vector<int>& p, int onde) {
+  auto e = UIContext::instance()->activeEditor();
+  auto d = docAt();
+  if (!e || !d || !d->sprite() || !e->layer()) return;
+  auto s = d->sprite();
+  auto sw = std::make_shared<SpriteSwap>();
+  sw->sprite = s->id();
+  auto fmt = s->pixelFormat();
+  auto mask = d->isMaskVisible() ? d->mask() : nullptr;
+  std::set<doc::CelData*> visto;
+  for (auto l : s->folder()->getLayersList()) {
+    if ((onde < 2 && l != e->layer()) || !l->isEditable() || !l->isVisible()) continue;
+    for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
+      if (!(onde & 1) && f != e->frame()) continue;
+      auto c = l->cel(f);
+      if (!c || !visto.insert(c->data()).second) continue;
+      auto pal = s->palette(f);
+      auto im = c->image();
+      auto pos = c->position();
+      auto le = [&](const doc::Image* i, int x, int y) -> doc::color_t {      // sempre RGBA
+        if (x < 0 || y < 0 || x >= i->width() || y >= i->height()) return 0;
+        auto q = i->getPixel(x, y);
+        if (fmt == doc::IMAGE_GRAYSCALE) return doc::rgba(doc::graya_getv(q), doc::graya_getv(q), doc::graya_getv(q), doc::graya_geta(q));
+        if (fmt == doc::IMAGE_INDEXED) return !l->isBackground() && q == i->maskColor() ? 0 : pal->getEntry(q);
+        return q;
+      };
+      auto grava = [&](doc::color_t q) -> doc::color_t {
+        if (fmt == doc::IMAGE_GRAYSCALE) return doc::graya(doc::rgba_luma(q), doc::rgba_geta(q));
+        if (fmt == doc::IMAGE_INDEXED) return doc::rgba_geta(q) < 128 ? im->maskColor() : pal->findBestfit(doc::rgba_getr(q), doc::rgba_getg(q), doc::rgba_getb(q), 255, l->isBackground() ? -1 : int(im->maskColor()));
+        return q;
+      };
+      auto pode = [&](int x, int y) { return !mask || mask->containsPoint(x, y); };
+      doc::ImageRef novo;
+      gfx::Point onde2 = pos;
+      if (nome == "contorno") {                              // r,g,b,a, dentro, com cantos
+        gfx::Rect r = p[4] ? c->bounds() : c->bounds().enlarge(1).createIntersection(s->bounds()).createUnion(c->bounds());
+        novo.reset(doc::Image::create(fmt, r.w, r.h));
+        novo->setMaskColor(im->maskColor());
+        doc::clear_image(novo.get(), fmt == doc::IMAGE_INDEXED ? im->maskColor() : 0);
+        doc::copy_image(novo.get(), im, pos.x - r.x, pos.y - r.y);
+        auto cor = grava(doc::rgba(p[0], p[1], p[2], p[3]));
+        for (int y = 0; y < r.h; ++y)
+          for (int x = 0; x < r.w; ++x) {
+            int u = x + r.x - pos.x, v = y + r.y - pos.y;
+            bool cheio = doc::rgba_geta(le(im, u, v)) > 0;
+            if (cheio != (p[4] != 0) || !pode(x + r.x, y + r.y)) continue;
+            bool viz = false;
+            for (int j = -1; j <= 1 && !viz; ++j)
+              for (int i = -1; i <= 1; ++i)
+                if ((i || j) && (p[5] || !i || !j) && (doc::rgba_geta(le(im, u + i, v + j)) > 0) != cheio) viz = true;
+            if (viz) novo->putPixel(x, y, cor);
+          }
+        onde2 = r.origin();
+      }
+      else {
+        novo.reset(doc::Image::createCopy(im));
+        for (int y = 0; y < im->height(); ++y)
+          for (int x = 0; x < im->width(); ++x) {
+            if (!pode(x + pos.x, y + pos.y)) continue;
+            auto q = le(im, x, y);
+            if (!doc::rgba_geta(q)) continue;
+            int R = doc::rgba_getr(q), G = doc::rgba_getg(q), B = doc::rgba_getb(q), A = doc::rgba_geta(q);
+            auto z = q;
+            if (nome == "matiz") z = matiz(q, p);
+            else if (nome == "brilho") {                     // brilho e contraste, de -100 a 100
+              double k = p[1] >= 0 ? 1 + p[1] / 25. : 1 + p[1] / 100., b = p[0] * 2.55;
+              auto h = [&](int v) { return grampo((v - 127.5) * k + 127.5 + b); };
+              z = doc::rgba(h(R), h(G), h(B), A);
+            }
+            else if (nome == "inverte") z = doc::rgba(255 - R, 255 - G, 255 - B, A);
+            else if (nome == "troca") {                      // de r,g,b para r,g,b, tolerância
+              if (std::max({ std::abs(R - p[0]), std::abs(G - p[1]), std::abs(B - p[2]) }) > p[6]) continue;
+              z = doc::rgba(p[3], p[4], p[5], A);
+            }
+            if (z != q) novo->putPixel(x, y, grava(z));
+          }
+      }
+      sw->keep(c->data());
+      c->data()->setImage(novo);
+      c->data()->setPosition(onde2);
+    }
+  }
+  filtroAntes = sw;
+  filtroDoc = d;
+  update_screen_for_document(d);
+}
+
+/* ---------- exportação ---------- */
+static bool gravaImagem(const std::string& arq, doc::Image* im) {
+  std::unique_ptr<doc::Sprite> s(new doc::Sprite(doc::IMAGE_RGB, im->width(), im->height(), 256));
+  auto l = new doc::LayerImage(s.get());
+  s->folder()->addLayer(l);
+  l->addCel(std::make_shared<doc::Cel>(0, doc::ImageRef(doc::Image::createCopy(im))));
+  std::unique_ptr<app::Document> d(new app::Document(s.get()));
+  s.release();
+  try {
+    std::unique_ptr<FileOp> f(FileOp::createSaveDocumentOperation(UIContext::instance(), d.get(), arq.c_str(), ""));
+    if (!f) return false;
+    f->operate(); f->done();
+    return !f->hasError();
+  } catch (const std::exception&) { return false; }
+}
+static doc::color_t rgbaDe(doc::Sprite* s, const doc::Image* im, int x, int y) {
+  auto q = im->getPixel(x, y);
+  if (im->pixelFormat() == doc::IMAGE_GRAYSCALE) return doc::rgba(doc::graya_getv(q), doc::graya_getv(q), doc::graya_getv(q), doc::graya_geta(q));
+  if (im->pixelFormat() == doc::IMAGE_INDEXED) return q == im->maskColor() ? 0 : s->palette(0)->getEntry(q);
+  return q;
+}
+
+extern "C" {
+// Blocos da camada atual, ou null.
+EMSCRIPTEN_KEEPALIVE const char* ponte_blocos() {
+  auto l = camBlocos();
+  if (!l) return da("null");
+  auto s = l->sprite();
+  auto c = s->extra()->set(l->tileset());
+  unsigned h = 5381;
+  for (auto& t : c->tiles) h = h * 33 + t->id() * 31 + t->version();
+  std::string o = "{\"id\":" + std::to_string(c->id) + ",\"tw\":" + std::to_string(c->tw) + ",\"th\":" + std::to_string(c->th) +
+    ",\"n\":" + std::to_string(c->tiles.size()) + ",\"base\":" + std::to_string(c->base) + ",\"vira\":" + std::to_string(int((c->flags & 56) != 0)) +
+    ",\"modo\":" + std::to_string(int(tile_mode)) + ",\"ver\":" + std::to_string(h) + ",\"ed\":" + std::to_string(int(l->isEditable() && l->isVisible())) + ",\"nome\":";
+  aspas(o, c->name);
+  o += ",\"usos\":[";
+  auto u = usosDe(s, c->id);
+  for (size_t i = 0; i < u.size(); ++i) { if (i) o += ','; o += std::to_string(u[i]); }
+  o += "]}";
+  return da(o);
+}
+EMSCRIPTEN_KEEPALIVE const char* ponte_conjuntos() {        // todos os conjuntos do desenho
+  auto d = docAt();
+  std::string o = "[";
+  if (d && d->sprite())
+    for (auto& c : d->sprite()->extra()->sets) {
+      if (o.size() > 1) o += ',';
+      o += "{\"id\":" + std::to_string(c->id) + ",\"tw\":" + std::to_string(c->tw) + ",\"th\":" + std::to_string(c->th) + ",\"n\":" + std::to_string(c->tiles.size()) + ",\"nome\":";
+      aspas(o, c->name);
+      o += '}';
+    }
+  return da(o + "]");
+}
+// Todos os blocos em RGBA, um embaixo do outro.
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_blocos_px() {
+  static std::vector<uint8_t> px;
+  px.clear();
+  auto l = camBlocos();
+  if (!l) return px.data();
+  auto s = l->sprite();
+  auto c = s->extra()->set(l->tileset());
+  px.reserve(c->tiles.size() * c->tw * c->th * 4 + 4);
+  for (auto& t : c->tiles)
+    for (int y = 0; y < c->th; ++y)
+      for (int x = 0; x < c->tw; ++x) {
+        auto q = rgbaDe(s, t.get(), x, y);
+        px.push_back(doc::rgba_getr(q)); px.push_back(doc::rgba_getg(q)); px.push_back(doc::rgba_getb(q)); px.push_back(doc::rgba_geta(q));
+      }
+  return px.data();
+}
+// Casa embaixo do ponto da tela: [coluna, linha, bloco, dentro do desenho]
+EMSCRIPTEN_KEEPALIVE const char* ponte_casa(int x, int y) {
+  auto l = camBlocos();
+  if (!l) return da("null");
+  auto e = UIContext::instance()->activeEditor();
+  auto c = l->sprite()->extra()->set(l->tileset());
+  auto p = e->screenToEditor(gfx::Point(x, y));
+  auto og = origem(l, e->frame(), *c);
+  int cx = divb(p.x - og.x, c->tw), cy = divb(p.y - og.y, c->th);
+  char b[80];
+  snprintf(b, sizeof b, "[%d,%d,%u,%d]", cx, cy, blocoEm(l, e->frame(), *c, cx, cy), int(l->sprite()->bounds().contains(p)));
+  return da(b);
+}
+// Colocar blocos com o dedo. fase: 0 começa, 1 continua, 2 termina, 3 desiste. casas: "x,y,bloco;..."
+EMSCRIPTEN_KEEPALIVE void ponte_traco(int fase, const char* casas) {
+  std::string t = casas ? casas : "";
+  depois([fase, t] {
+    if (fase == 0) { auto l = camBlocos(); if (!l || !tracoComeca(l)) return; }
+    if (!traco) return;
+    if (!t.empty()) {
+      Casas m;
+      for (auto& x : corta(t, ';')) {
+        auto v = corta(x, ',');
+        if (v.size() == 3) m[{ std::atoi(v[0].c_str()), std::atoi(v[1].c_str()) }] = uint32_t(std::strtoul(v[2].c_str(), nullptr, 10));
+      }
+      if (!m.empty()) { poeCasas(traco->l->sprite(), traco->l, traco->f, m); update_screen_for_document(traco->d); }
+    }
+    if (fase >= 2) tracoFim(fase == 2);
+  });
+}
+EMSCRIPTEN_KEEPALIVE void ponte_balde(int cx, int cy, unsigned bloco) {
+  depois([=] {
+    auto l = camBlocos();
+    if (!l) return;
+    auto s = l->sprite();
+    auto c = s->extra()->set(l->tileset());
+    auto f = UIContext::instance()->activeEditor()->frame();
+    auto og = origem(l, f, *c);
+    int x0 = divb(-og.x, c->tw), y0 = divb(-og.y, c->th), x1 = divb(s->width() - 1 - og.x, c->tw), y1 = divb(s->height() - 1 - og.y, c->th);
+    if (cx < x0 || cy < y0 || cx > x1 || cy > y1) return;
+    uint32_t de = blocoEm(l, f, *c, cx, cy);
+    if (de == bloco) return;
+    Casas m;
+    std::vector<std::pair<int, int>> fila(1, { cx, cy });
+    while (!fila.empty()) {
+      auto p = fila.back(); fila.pop_back();
+      if (p.first < x0 || p.second < y0 || p.first > x1 || p.second > y1 || m.count(p) || blocoEm(l, f, *c, p.first, p.second) != de) continue;
+      m[p] = bloco;
+      fila.push_back({ p.first + 1, p.second }); fila.push_back({ p.first - 1, p.second });
+      fila.push_back({ p.first, p.second + 1 }); fila.push_back({ p.first, p.second - 1 });
+    }
+    if (!tracoComeca(l)) return;
+    poeCasas(s, l, f, m);
+    tracoFim(true);
+  });
+}
+// Traz um conjunto de blocos de uma imagem para uma camada de blocos nova.
+EMSCRIPTEN_KEEPALIVE void ponte_blocos_importa(const char* arq, int tw, int th, const char* nome, int pedido) {
+  std::string a = arq, nm = nome;
+  depois([=] {
+    int ok = 0;
+    auto s0 = docAt() ? docAt()->sprite() : nullptr;
+    std::unique_ptr<app::Document> d;
+    try { d.reset(load_document(nullptr, a.c_str())); } catch (...) { }
+    if (s0 && d && d->sprite() && tw > 0 && th > 0) {
+      auto z = d->sprite();
+      doc::ImageRef im(doc::Image::create(z->pixelFormat(), z->width(), z->height()));
+      doc::clear_image(im.get(), z->pixelFormat() == doc::IMAGE_INDEXED ? z->transparentColor() : 0);
+      im->setMaskColor(z->transparentColor());
+      render::Render().renderSprite(im.get(), z, 0);
+      auto c = std::make_shared<doc::Tileset>();
+      c->tw = tw; c->th = th; c->name = nm; c->id = 0;
+      for (auto& y : s0->extra()->sets) c->id = std::max(c->id, y->id + 1);
+      c->tiles.push_back(empty_tile(*c, s0->pixelFormat(), s0->transparentColor()));
+      for (int y = 0; y + th <= im->height() && c->tiles.size() < 16384; y += th)
+        for (int x = 0; x + tw <= im->width(); x += tw) {
+          doc::ImageRef t(doc::Image::create(doc::IMAGE_RGB, tw, th));
+          bool cheio = false;
+          for (int v = 0; v < th; ++v)
+            for (int u = 0; u < tw; ++u) { auto q = rgbaDe(z, im.get(), x + u, y + v); if (doc::rgba_geta(q)) cheio = true; else q = 0; t->putPixel(u, v, q); }
+          if (!cheio) continue;
+          if (s0->pixelFormat() != doc::IMAGE_RGB) t.reset(render::convert_pixel_format(t.get(), nullptr, s0->pixelFormat(), doc::DitheringMethod::NONE, s0->rgbMap(0), s0->palette(0), false, s0->transparentColor()));
+          t->setMaskColor(s0->transparentColor());
+          c->tiles.push_back(t);
+        }
+      if (c->tiles.size() > 1) {
+        muda("Importar blocos", [&](doc::Sprite* s, Transaction& tr, DocumentApi&) {
+          auto x = copiaExtra(s); x->sets.push_back(c); poeExtra(s, tr, x); return true;
+        });
+        acaoCamada("blocosNova", 0, 0, nm + "\t" + std::to_string(tw) + "\t" + std::to_string(th) + "\t" + std::to_string(c->id));
+        ok = 1;
+      }
+    }
+    if (d) d->close();
+    EM_ASM({ Module.gravou($0, $1); }, pedido, ok);
+  });
+}
+// Uma imagem para olhar enquanto desenha, encaixada no desenho sem perder detalhe.
+EMSCRIPTEN_KEEPALIVE void ponte_referencia(const char* arq, const char* nome, int pedido) {
+  std::string a = arq, nm = nome;
+  depois([=] {
+    int ok = 0;
+    std::unique_ptr<app::Document> d;
+    try { d.reset(load_document(nullptr, a.c_str())); } catch (...) { }
+    auto e = UIContext::instance()->activeEditor();
+    auto at = e ? e->layer() : nullptr;
+    if (docAt() && docAt()->sprite() && d && d->sprite()) {
+      auto z = d->sprite();
+      doc::Layer* nova = nullptr;
+      muda("Imagem de referência", [&](doc::Sprite* s, Transaction& tr, DocumentApi& api) {
+        doc::ImageRef im(doc::Image::create(z->pixelFormat(), z->width(), z->height()));
+        doc::clear_image(im.get(), z->pixelFormat() == doc::IMAGE_INDEXED ? z->transparentColor() : 0);
+        im->setMaskColor(z->transparentColor());
+        render::Render().renderSprite(im.get(), z, 0);
+        doc::ImageRef r(doc::Image::create(doc::IMAGE_RGB, im->width(), im->height()));
+        for (int y = 0; y < im->height(); ++y) for (int x = 0; x < im->width(); ++x) r->putPixel(x, y, rgbaDe(z, im.get(), x, y));
+        if (s->pixelFormat() != doc::IMAGE_RGB) r.reset(render::convert_pixel_format(r.get(), nullptr, s->pixelFormat(), doc::DitheringMethod::NONE, s->rgbMap(0), s->palette(0), false, s->transparentColor()));
+        auto l = new doc::LayerImage(s);
+        l->setName(nm);
+        l->setFlags(doc::LayerFlags(int(l->flags()) | int(doc::LayerFlags::Reference)));
+        l->setOpacity(128);
+        double k = std::min(double(s->width()) / r->width(), double(s->height()) / r->height()), w = r->width() * k, h = r->height() * k;
+        double x = (s->width() - w) / 2, y = (s->height() - h) / 2;
+        doc::CelDataRef cd(new doc::CelData(r));
+        cd->setPosition(int(std::floor(x)), int(std::floor(y)));
+        cd->setPrecise({ uint32_t(int32_t(x * 65536)), uint32_t(int32_t(y * 65536)), uint32_t(w * 65536), uint32_t(h * 65536) });
+        for (doc::frame_t f = 0; f < s->totalFrames(); ++f) l->addCel(std::make_shared<doc::Cel>(f, cd));
+        api.addLayer(s->folder(), l, s->folder()->getLastLayer());
+        nova = l;
+        return true;
+      });
+      if (at) e->setLayer(at);
+      ok = nova != nullptr;
+    }
+    if (d) d->close();
+    EM_ASM({ Module.gravou($0, $1); }, pedido, ok);
+  });
+}
+// Fatias do desenho, com o quadro em que cada mudança começa.
+EMSCRIPTEN_KEEPALIVE const char* ponte_fatias() {
+  auto d = docAt();
+  std::string o = "[";
+  if (d && d->sprite())
+    for (auto& f : d->sprite()->extra()->slices) {
+      if (o.size() > 1) o += ',';
+      o += "{\"id\":" + std::to_string(f.id) + ",\"f\":" + std::to_string(f.flags) + ",\"n\":";
+      aspas(o, f.name);
+      o += ",\"k\":[";
+      for (size_t i = 0; i < f.keys.size(); ++i) {
+        auto& k = f.keys[i];
+        if (i) o += ',';
+        o += '[';
+        for (int v : { k.frame, k.x, k.y, k.w, k.h, k.cx, k.cy, k.cw, k.ch, k.px, k.py }) { if (o.back() != '[') o += ','; o += std::to_string(v); }
+        o += ']';
+      }
+      o += "]}";
+    }
+  return da(o + "]");
+}
+// Onde o desenho está na tela: [x, y, zoom] e a seleção [x, y, l, a] em pixels do desenho.
+EMSCRIPTEN_KEEPALIVE const char* ponte_lugar() {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  if (!e || !e->sprite()) return da("null");
+  auto p = e->editorToScreen(gfx::Point(0, 0));
+  auto m = e->document()->isMaskVisible() ? e->document()->mask()->bounds() : gfx::Rect(0, 0, 0, 0);
+  char b[160];
+  snprintf(b, sizeof b, "[%d,%d,%.5f,%d,%d,%d,%d]", p.x, p.y, e->zoom().scale(), m.x, m.y, m.w, m.h);
+  return da(b);
+}
+// Põe a câmera: o canto do desenho em (x, y) da tela, com este zoom. Devolve o que ficou.
+EMSCRIPTEN_KEEPALIVE const char* ponte_camera(double zoom, int x, int y) {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  if (!e || !e->sprite()) return da("null");
+  auto z = zoomExato(zoom);
+  if (z != e->zoom()) { e->setZoom(z); e->updateEditor(); }
+  auto p = e->editorToScreen(gfx::Point(0, 0));
+  e->setEditorScroll(ui::View::getView(e)->viewScroll() - gfx::Point(x - p.x, y - p.y));
+  e->invalidate();
+  shell_wake(30);
+  EM_ASM({ if (Module.acorda) Module.acorda(); });
+  return ponte_lugar();
+}
+// O quadro atual inteiro, em RGBA, para a câmera andar sem esperar o motor.
+EMSCRIPTEN_KEEPALIVE uint8_t* ponte_foto() {
+  static std::vector<uint8_t> px;
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  auto s = e ? e->sprite() : nullptr;
+  if (!s) return nullptr;
+  doc::ImageRef im(doc::Image::create(doc::IMAGE_RGB, s->width(), s->height()));
+  doc::clear_image(im.get(), 0);
+  render::Render r;
+  r.setReferences(true);
+  r.renderSprite(im.get(), s, e->frame());
+  px.resize(size_t(s->width()) * s->height() * 4);
+  size_t o = 0;
+  for (int y = 0; y < s->height(); ++y)
+    for (int x = 0; x < s->width(); ++x) {
+      auto q = im->getPixel(x, y);
+      px[o++] = doc::rgba_getr(q); px[o++] = doc::rgba_getg(q); px[o++] = doc::rgba_getb(q); px[o++] = doc::rgba_geta(q);
+    }
+  return px.data();
+}
+// Cor do desenho num ponto, ou "" se for vazio.
+EMSCRIPTEN_KEEPALIVE const char* ponte_pixel(int x, int y) {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  auto s = e ? e->sprite() : nullptr;
+  if (!s || x < 0 || y < 0 || x >= s->width() || y >= s->height()) return da("");
+  doc::ImageRef im(doc::Image::create(doc::IMAGE_RGB, 1, 1));
+  doc::clear_image(im.get(), 0);
+  render::Render().renderSprite(im.get(), s, e->frame(), gfx::Clip(0, 0, x, y, 1, 1));
+  auto q = im->getPixel(0, 0);
+  if (!doc::rgba_geta(q)) return da("");
+  char b[12];
+  snprintf(b, sizeof b, "#%02x%02x%02x", doc::rgba_getr(q), doc::rgba_getg(q), doc::rgba_getb(q));
+  return da(b);
+}
+// fase: 0 mostra com estes valores, 1 confirma, 2 desiste
+EMSCRIPTEN_KEEPALIVE void ponte_filtro(int fase, const char* nome, const char* valores, int onde) {
+  std::string n = nome;
+  auto v = numeros(valores);
+  depois([=] {
+    if (!pronto()) return;
+    if (fase == 0) { filtroVolta(); if (v.size() >= 1) { auto p = v; p.resize(8); filtroAplica(n, p, onde); } }
+    else if (fase == 2) filtroVolta();
+    else if (filtroAntes && filtroDoc == docAt()) {
+      auto sw = filtroAntes;
+      sw->swap();                                          // volta ao que era antes de abrir a transação
+      filtroAntes.reset();
+      if (!sw->cels.empty()) muda("Filtro", [&](doc::Sprite*, Transaction& tr, DocumentApi&) { sw->swap(); tr.execute(new cmd::SwapSprite(sw)); return true; });
+      update_screen_for_document(filtroDoc);
+    }
+  });
+}
+// Folha com todos os quadros (camada -1: o desenho inteiro) ou com os blocos do conjunto.
+EMSCRIPTEN_KEEPALIVE void ponte_folha(const char* arq, int conjunto, int cols, int pedido) {
+  std::string a = arq;
+  depois([=] {
+    int ok = 0;
+    auto s = docAt() ? docAt()->sprite() : nullptr;
+    if (s && cols > 0) {
+      auto c = conjunto >= 0 ? s->extra()->set(conjunto) : nullptr;
+      int n = c ? int(c->tiles.size()) : int(s->totalFrames()), w = c ? c->tw : s->width(), h = c ? c->th : s->height();
+      int lin = (n + cols - 1) / cols;
+      if (conjunto < 0 || c) {
+        doc::ImageRef im(doc::Image::create(doc::IMAGE_RGB, w * cols, h * lin));
+        doc::clear_image(im.get(), 0);
+        for (int i = 0; i < n; ++i) {
+          int x0 = i % cols * w, y0 = i / cols * h;
+          doc::ImageRef q;
+          if (!c) {
+            q.reset(doc::Image::create(doc::IMAGE_RGB, w, h));
+            doc::clear_image(q.get(), 0);
+            render::Render r;
+            r.renderSprite(q.get(), s, i);
+          }
+          for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) im->putPixel(x0 + x, y0 + y, c ? rgbaDe(s, c->tiles[i].get(), x, y) : q->getPixel(x, y));
+        }
+        ok = gravaImagem(a, im.get());
+      }
+    }
+    EM_ASM({ Module.gravou($0, $1); }, pedido, ok);
+  });
+}
+// Os mapas de blocos de cada camada: grade, posição e opacidade em cada quadro.
+EMSCRIPTEN_KEEPALIVE const char* ponte_mapas() {
+  auto d = docAt();
+  std::string o = "[";
+  if (d && d->sprite()) {
+    auto s = d->sprite();
+    for (auto l : s->folder()->getLayersList()) {
+      if (!l->isTilemap()) continue;
+      if (o.size() > 1) o += ',';
+      o += "{\"n\":"; aspas(o, l->name());
+      o += ",\"v\":" + std::to_string(int(l->isVisible())) + ",\"set\":" + std::to_string(l->tileset()) + ",\"o\":" + std::to_string(static_cast<doc::LayerImage*>(l)->opacity()) + ",\"q\":[";
+      bool p = true;
+      for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
+        auto c = l->cel(f);
+        auto g = c ? c->data()->grid() : nullptr;
+        if (!g) continue;
+        if (!p) o += ',';
+        p = false;
+        o += "{\"f\":" + std::to_string(f) + ",\"x\":" + std::to_string(g->pos.x) + ",\"y\":" + std::to_string(g->pos.y) + ",\"w\":" + std::to_string(g->w) + ",\"h\":" + std::to_string(g->h) + ",\"t\":[";
+        for (size_t i = 0; i < g->t.size(); ++i) { if (i) o += ','; o += std::to_string(g->t[i]); }
+        o += "]}";
+      }
+      o += "]}";
+    }
+  }
+  return da(o + "]");
+}
+}

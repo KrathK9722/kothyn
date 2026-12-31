@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016 David Capello
 // LibreSprite | Copyright (C) 2021-2026 LibreSprite contributors
 //
@@ -14,6 +15,7 @@
 #include "app/file/file.h"
 #include "app/file/file_format.h"
 #include "app/file/format_options.h"
+#include "app/tiles.h"
 #include "base/cfile.h"
 #include "base/exception.h"
 #include "base/file_handle.h"
@@ -22,13 +24,20 @@
 #include "ui/alert.h"
 #include "zlib.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <map>
 #include <memory>
 
 #define ASE_FILE_MAGIC                      0xA5E0
 #define ASE_FILE_FRAME_MAGIC                0xF1FA
 
 #define ASE_FILE_FLAG_LAYER_WITH_OPACITY     1
+#define ASE_FILE_FLAG_COMPOSITE_GROUPS       2
+#define ASE_FILE_FLAG_LAYER_WITH_UUID        4
 
 #define ASE_FILE_CHUNK_FLI_COLOR2           4
 #define ASE_FILE_CHUNK_FLI_COLOR            11
@@ -50,6 +59,7 @@
 #define ASE_FILE_RAW_CEL                    0
 #define ASE_FILE_LINK_CEL                   1
 #define ASE_FILE_COMPRESSED_CEL             2
+#define ASE_FILE_COMPRESSED_TILEMAP         3
 
 #define ASE_LAYER_FLAG_VISIBLE              1
 #define ASE_LAYER_FLAG_EDITABLE             2
@@ -61,6 +71,7 @@
 
 #define ASE_USER_DATA_FLAG_HAS_TEXT         1
 #define ASE_USER_DATA_FLAG_HAS_COLOR        2
+#define ASE_USER_DATA_FLAG_HAS_PROPERTIES   4
 
 namespace app {
 
@@ -82,6 +93,7 @@ struct ASE_Header {
   uint8_t transparent_index;
   uint8_t ignore[3];
   uint16_t ncolors;
+  std::string extra;    // pixel ratio and grid, as they came
 };
 
 struct ASE_FrameHeader {
@@ -105,8 +117,8 @@ static void ase_file_read_frame_header(FILE* f, ASE_FrameHeader* frame_header);
 static void ase_file_prepare_frame_header(FILE* f, ASE_FrameHeader* frame_header);
 static void ase_file_write_frame_header(FILE* f, ASE_FrameHeader* frame_header);
 
-static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer);
-static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Layer* layer, frame_t frame);
+static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const LayerList& layers, const std::vector<int>& levels, bool uuid);
+static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const LayerList& layers, frame_t frame);
 
 static void ase_file_read_padding(FILE* f, int bytes);
 static void ase_file_write_padding(FILE* f, int bytes);
@@ -121,20 +133,24 @@ static std::shared_ptr<Palette> ase_file_read_color2_chunk(FILE* f, const Palett
 static std::shared_ptr<Palette> ase_file_read_palette_chunk(FILE* f, const Palette& prevPal, frame_t frame);
 static void ase_file_write_color2_chunk(FILE* f, ASE_FrameHeader* frame_header, const Palette* pal);
 static void ase_file_write_palette_chunk(FILE* f, ASE_FrameHeader* frame_header, const Palette* pal, int from, int to);
-static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite, Layer** previous_layer, int* current_level);
-static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer);
-static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame, PixelFormat pixelFormat, FileOp* fop, ASE_Header* header, size_t chunk_end);
-static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header, const Cel* cel, const LayerImage* layer, const Sprite* sprite);
+static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite);
+static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer, int level, bool uuid);
+static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, const LayerList& layers, frame_t frame, PixelFormat pixelFormat, FileOp* fop, ASE_Header* header, size_t chunk_end);
+static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header, const Cel* cel, const LayerImage* layer, int layer_index, const Sprite* sprite);
 static Mask* ase_file_read_mask_chunk(FILE* f);
 #if 0
 static void ase_file_write_mask_chunk(FILE* f, ASE_FrameHeader* frame_header, Mask* mask);
 #endif
-static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags);
+static std::vector<FrameTag*> ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags);
 static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_header, const FrameTags* frameTags);
-static void ase_file_read_user_data_chunk(FILE* f, UserData* userData);
+static void ase_file_read_user_data_chunk(FILE* f, UserData* userData, long chunk_end);
 static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_header, const UserData* userData);
-static bool ase_has_groups(LayerFolder* layer);
-static void ase_ungroup_all(LayerFolder* layer);
+static std::shared_ptr<Tileset> ase_file_read_tileset_chunk(FILE* f, Sprite* sprite, long chunk_end, FileOp* fop, ASE_Header* header, bool* shifted);
+static void ase_file_write_tileset_chunk(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Tileset* set);
+static void ase_file_read_slice_chunk(FILE* f, long chunk_end, Slice* slice);
+static void ase_file_write_slice_chunk(FILE* f, ASE_FrameHeader* frame_header, const Slice& slice);
+static void ase_groups_after_children(LayerFolder* root, const LayerList& layers);
+static void ase_file_order(const LayerList& flat, const std::vector<int>& levels, int from, int to, LayerList& out, std::vector<int>& outLevels);
 
 class ChunkWriter {
 public:
@@ -210,9 +226,13 @@ bool AseFormat::onLoad(FileOp* fop)
   sprite->setTransparentColor(header.transparent_index);
 
   // Prepare variables for layer chunks
-  Layer* last_layer = sprite->folder();
-  WithUserData* last_object_with_user_data = nullptr;
-  int current_level = -1;
+  Cel* last_cel = nullptr;
+  LayerList layers;             // in the order of the file
+  auto extra = std::make_shared<SpriteExtra>();
+  extra->header = header.extra;
+  std::map<int, bool> shifted;  // tilesets where I've added the empty tile
+  // Who receives the next user data chunk
+  std::function<void(const UserData&)> user_data_target = [&](const UserData& d) { extra->data = d; };
 
   // Read frame by frame to end-of-file
   for (frame_t frame(0); frame<sprite->totalFrames(); ++frame) {
@@ -266,21 +286,60 @@ bool AseFormat::onLoad(FileOp* fop)
           }
 
           case ASE_FILE_CHUNK_LAYER: {
-            last_object_with_user_data =
-              ase_file_read_layer_chunk(f, &header, sprite.get(),
-                                        &last_layer,
-                                        &current_level);
+            Layer* layer = ase_file_read_layer_chunk(f, &header, sprite.get());
+            layers.push_back(layer);
+            user_data_target = [layer](const UserData& d) { layer->setUserData(d); };
             break;
           }
 
           case ASE_FILE_CHUNK_CEL: {
-            Cel* cel =
-              ase_file_read_cel_chunk(f, sprite.get(), frame,
+            sprite->setExtra(extra);
+            last_cel =
+              ase_file_read_cel_chunk(f, sprite.get(), layers, frame,
                                       sprite->pixelFormat(), fop, &header,
                                       chunk_pos+chunk_size);
-            if (cel) {
-              last_object_with_user_data = cel->data();
+            CelData* data = last_cel ? last_cel->data(): nullptr;
+            user_data_target = [data](const UserData& d) { if (data) data->setUserData(d); };
+            break;
+          }
+
+          case ASE_FILE_CHUNK_CEL_EXTRA: {
+            std::vector<uint32_t> b(5);
+            for (auto& v : b) v = fgetl(f);
+            if (last_cel && (b[0] & 1)) {
+              b.erase(b.begin());
+              last_cel->data()->setPrecise(b);
             }
+            break;
+          }
+
+          case ASE_FILE_CHUNK_TILESET: {
+            bool sh = false;
+            auto set = ase_file_read_tileset_chunk(f, sprite.get(), chunk_pos+chunk_size, fop, &header, &sh);
+            if (set) {
+              shifted[set->id] = sh;
+              extra->sets.push_back(set);
+              // First the data of the tileset, then the data of each tile
+              int n = -1, first = (sh ? 1: 0);
+              user_data_target = [set, n, first](const UserData& d) mutable {
+                if (n < 0) set->data = d;
+                else if (n+first < int(set->tiles.size())) {
+                  set->tileData.resize(set->tiles.size());
+                  set->tileData[n+first] = d;
+                }
+                ++n;
+              };
+            }
+            break;
+          }
+
+          case ASE_FILE_CHUNK_SLICE: {
+            Slice slice;
+            slice.id = int(extra->slices.size()) + 1;
+            ase_file_read_slice_chunk(f, chunk_pos+chunk_size, &slice);
+            extra->slices.push_back(slice);
+            size_t i = extra->slices.size()-1;
+            user_data_target = [extra, i](const UserData& d) { extra->slices[i].data = d; };
             break;
           }
 
@@ -298,22 +357,34 @@ bool AseFormat::onLoad(FileOp* fop)
             break;
 
           case ASE_FILE_CHUNK_TAGS:
-            ase_file_read_frame_tags_chunk(f, &sprite->frameTags());
-            break;
-
-          case ASE_FILE_CHUNK_USER_DATA: {
-            UserData userData;
-            ase_file_read_user_data_chunk(f, &userData);
-            if (last_object_with_user_data)
-              last_object_with_user_data->setUserData(userData);
+          {
+            std::vector<FrameTag*> tags = ase_file_read_frame_tags_chunk(f, &sprite->frameTags());
+            size_t i = 0;
+            user_data_target = [tags, i](const UserData& d) mutable {
+              if (i < tags.size()) {
+                tags[i]->setUserData(d);
+                if (doc::rgba_geta(d.color())) tags[i]->setColor(d.color());
+              }
+              ++i;
+            };
             break;
           }
 
-          case ASE_FILE_CHUNK_COLOR_PROFILE: {
-            (void) fgetw(f); //  type
-            (void) fgetw(f); //  flags
-            (void) fgetl(f); //  gamma
-            ase_file_read_padding(f, 8);
+          case ASE_FILE_CHUNK_USER_DATA: {
+            UserData userData;
+            ase_file_read_user_data_chunk(f, &userData, chunk_pos+chunk_size);
+            user_data_target(userData);
+            break;
+          }
+
+          // Kept as they came, to be written again
+          case ASE_FILE_CHUNK_COLOR_PROFILE:
+          case ASE_FILE_CHUNK_EXTERNAL_FILE: {
+            if (chunk_size > 6 && chunk_size < 64*1024*1024) {
+              std::string b(chunk_size-6, 0);
+              b.resize(fread(&b[0], 1, b.size(), f));
+              extra->raw.push_back(std::make_pair(chunk_type, b));
+            }
             break;
           }
 
@@ -338,6 +409,9 @@ bool AseFormat::onLoad(FileOp* fop)
       break;
   }
 
+  ase_groups_after_children(sprite->folder(), layers);
+  sprite->setExtra(extra);
+
   fop->createDocument(sprite.get());
   // cppcheck-suppress ignoredReturnValue ; releasing ownership is the
   // point, sprite is now owned by the Document created above.
@@ -354,24 +428,6 @@ bool AseFormat::onLoad(FileOp* fop)
 
 bool AseFormat::onPostLoad(FileOp* fop)
 {
-  LayerFolder* folder = fop->document()->sprite()->folder();
-
-  // Flatten any group layers into top-level layers so the rest of the app
-  // (which assumes a flat layer list, e.g. the timeline) keeps working.
-  if (ase_has_groups(folder)) {
-    if (fop->context() &&
-        fop->context()->isUIAvailable() &&
-        ui::Alert::show("Warning"
-                        "<<The file \"%s\" contains layer groups, which %s does not support."
-                        "<<Open it anyway? Layers inside groups will become top-level layers"
-                        "<<named \"Group-Layer\", and the groups will be lost if you save the file."
-                        "||&Open||&Cancel",
-                        base::get_file_name(fop->filename()).c_str(),
-                        PACKAGE) != 1) {
-      return false;
-    }
-    ase_ungroup_all(folder);
-  }
   return true;
 }
 
@@ -381,9 +437,24 @@ bool AseFormat::onSave(FileOp* fop)
   FileHandle handle(open_file_with_exception(fop->filename(), "wb"));
   FILE* f = handle.get();
 
+  // Layers in the order of the file (a group before its children)
+  LayerList layers;
+  std::vector<int> levels;
+  {
+    const LayerList& flat = sprite->folder()->getLayersList();
+    std::vector<int> v = layer_levels(flat);
+    ase_file_order(flat, v, 0, int(flat.size()), layers, levels);
+  }
+  bool uuid = false;
+  for (const Layer* layer : layers)
+    if (layer->uuid().size() == 16) uuid = true;
+
   // Write the header
   ASE_Header header;
   ase_file_prepare_header(f, &header, sprite);
+  for (const Layer* layer : layers)
+    if (layer->isGroup()) header.flags |= ASE_FILE_FLAG_COMPOSITE_GROUPS;
+  if (uuid) header.flags |= ASE_FILE_FLAG_LAYER_WITH_UUID;
   ase_file_write_header(f, &header);
 
   bool require_new_palette_chunk = false;
@@ -403,6 +474,13 @@ bool AseFormat::onSave(FileOp* fop)
     // Frame duration
     frame_header.duration = sprite->frameDuration(frame);
 
+    if (frame == 0) {
+      for (const auto& raw : sprite->extra()->raw) {
+        ChunkWriter chunk(f, &frame_header, raw.first);
+        fwrite(raw.second.data(), 1, raw.second.size(), f);
+      }
+    }
+
     // is the first frame or did the palette change?
     auto pal = sprite->palette(frame);
     int palFrom = 0, palTo = pal->size()-1;
@@ -420,20 +498,45 @@ bool AseFormat::onSave(FileOp* fop)
 
     // Write extra chunks in the first frame
     if (frame == 0) {
-      LayerIterator it = sprite->folder()->getLayerBegin();
-      LayerIterator end = sprite->folder()->getLayerEnd();
-
-      // Write layer chunks
-      for (; it != end; ++it)
-        ase_file_write_layers(f, &frame_header, *it);
+      if (!sprite->extra()->data.isEmpty())
+        ase_file_write_user_data_chunk(f, &frame_header, &sprite->extra()->data);
 
       // Writer frame tags
-      if (sprite->frameTags().size() > 0)
+      if (sprite->frameTags().size() > 0) {
         ase_file_write_frame_tags_chunk(f, &frame_header, &sprite->frameTags());
+        for (const FrameTag* tag : sprite->frameTags()) {
+          UserData d = tag->userData();
+          d.setColor(tag->color());
+          ase_file_write_user_data_chunk(f, &frame_header, &d);
+        }
+      }
+
+      for (const auto& set : sprite->extra()->sets) {
+        ase_file_write_tileset_chunk(f, &frame_header, sprite, set.get());
+        bool any = false;
+        for (const auto& d : set->tileData) if (!d.isEmpty()) any = true;
+        if (any || !set->data.isEmpty())
+          ase_file_write_user_data_chunk(f, &frame_header, &set->data);
+        if (any)
+          for (size_t i=0; i<set->tiles.size(); ++i) {
+            UserData d;
+            if (i < set->tileData.size()) d = set->tileData[i];
+            ase_file_write_user_data_chunk(f, &frame_header, &d);
+          }
+      }
+
+      // Write layer chunks
+      ase_file_write_layers(f, &frame_header, layers, levels, uuid);
+
+      for (const auto& slice : sprite->extra()->slices) {
+        ase_file_write_slice_chunk(f, &frame_header, slice);
+        if (!slice.data.isEmpty())
+          ase_file_write_user_data_chunk(f, &frame_header, &slice.data);
+      }
     }
 
     // Write cel chunks
-    ase_file_write_cels(f, &frame_header, sprite, sprite->folder(), frame);
+    ase_file_write_cels(f, &frame_header, sprite, layers, frame);
 
     // Write the frame header
     ase_file_write_frame_header(f, &frame_header);
@@ -482,6 +585,8 @@ static bool ase_file_read_header(FILE* f, ASE_Header* header)
   header->ncolors    = fgetw(f);
   if (header->ncolors == 0)     // 0 means 256 (old .ase files)
     header->ncolors = 256;
+  header->extra.resize(10);
+  if (fread(&header->extra[0], 1, 10, f) != 10) header->extra.clear();
 
   fseek(f, header->pos+128, SEEK_SET);
   return true;
@@ -508,6 +613,7 @@ static void ase_file_prepare_header(FILE* f, ASE_Header* header, const Sprite* s
   header->ignore[1] = 0;
   header->ignore[2] = 0;
   header->ncolors = sprite->palette(frame_t(0))->size();
+  header->extra = sprite->extra()->header;
 }
 
 static void ase_file_write_header(FILE* f, ASE_Header* header)
@@ -529,6 +635,7 @@ static void ase_file_write_header(FILE* f, ASE_Header* header)
   fputc(header->ignore[1], f);
   fputc(header->ignore[2], f);
   fputw(header->ncolors, f);
+  fwrite(header->extra.data(), 1, header->extra.size(), f);
 
   fseek(f, header->pos+128, SEEK_SET);
 }
@@ -582,44 +689,33 @@ static void ase_file_write_frame_header(FILE* f, ASE_FrameHeader* frame_header)
   fseek(f, end, SEEK_SET);
 }
 
-static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer)
+static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const LayerList& layers, const std::vector<int>& levels, bool uuid)
 {
-  ase_file_write_layer_chunk(f, frame_header, layer);
-  if (!layer->userData().isEmpty())
-    ase_file_write_user_data_chunk(f, frame_header, &layer->userData());
-
-  if (layer->isFolder()) {
-    auto it = static_cast<const LayerFolder*>(layer)->getLayerBegin(),
-         end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
-
-    for (; it != end; ++it)
-      ase_file_write_layers(f, frame_header, *it);
+  for (size_t i=0; i<layers.size(); ++i) {
+    ase_file_write_layer_chunk(f, frame_header, layers[i], levels[i], uuid);
+    if (!layers[i]->userData().isEmpty())
+      ase_file_write_user_data_chunk(f, frame_header, &layers[i]->userData());
   }
 }
 
-static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Layer* layer, frame_t frame)
+static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const LayerList& layers, frame_t frame)
 {
-  if (layer->isImage()) {
-    if (auto cel = layer->cel(frame)) {
-/*       fop->setError("New cel in frame %d, in layer %d\n", */
-/*                   frame, sprite_layer2index(sprite, layer)); */
+  for (size_t i=0; i<layers.size(); ++i) {
+    auto cel = layers[i]->cel(frame);
+    if (!cel) continue;
 
-      ase_file_write_cel_chunk(f, frame_header, cel.get(), static_cast<const LayerImage*>(layer), sprite);
+    ase_file_write_cel_chunk(f, frame_header, cel.get(), static_cast<const LayerImage*>(layers[i]), int(i), sprite);
 
-      if (!cel->link() &&
-          !cel->data()->userData().isEmpty()) {
-        ase_file_write_user_data_chunk(f, frame_header,
-                                       &cel->data()->userData());
-      }
+    if (cel->link()) continue;
+    const auto& b = cel->data()->precise();
+    if (b.size() == 4) {
+      ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_CEL_EXTRA);
+      fputl(1, f);
+      for (uint32_t v : b) fputl(v, f);
+      ase_file_write_padding(f, 16);
     }
-  }
-
-  if (layer->isFolder()) {
-    auto it = static_cast<const LayerFolder*>(layer)->getLayerBegin(),
-         end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
-
-    for (; it != end; ++it)
-      ase_file_write_cels(f, frame_header, sprite, *it, frame);
+    if (!cel->data()->userData().isEmpty())
+      ase_file_write_user_data_chunk(f, frame_header, &cel->data()->userData());
   }
 }
 
@@ -815,110 +911,114 @@ static void ase_file_write_palette_chunk(FILE* f, ASE_FrameHeader* frame_header,
   }
 }
 
-static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite, Layer** previous_layer, int* current_level)
+static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite)
 {
-  std::string name;
-  Layer* layer = NULL;
-  /* read chunk data */
-  int flags;
-  int layer_type;
-  int child_level;
-
-  flags = fgetw(f);
-  layer_type = fgetw(f);
-  child_level = fgetw(f);
+  int flags = fgetw(f);
+  int layer_type = fgetw(f);
+  int child_level = fgetw(f);
   fgetw(f);                     // default width
   fgetw(f);                     // default height
   int blendmode = fgetw(f);     // blend mode
   int opacity = fgetc(f);       // opacity
 
   ase_file_read_padding(f, 3);
-  name = ase_file_read_string(f);
+  std::string name = ase_file_read_string(f);
 
-  // Image layer
-  if (layer_type == 0) {
-    layer = new LayerImage(sprite);
-
-    // Only transparent layers can have blend mode and opacity
-    if (!(flags & ASE_LAYER_FLAG_BACKGROUND)) {
-      static_cast<LayerImage*>(layer)->setBlendMode((BlendMode)blendmode);
-      if (header->flags & ASE_FILE_FLAG_LAYER_WITH_OPACITY)
-        static_cast<LayerImage*>(layer)->setOpacity(opacity);
-    }
-  }
-  // Layer set
-  else if (layer_type == 1) {
-    layer = new LayerFolder(sprite);
+  LayerImage* layer = new LayerImage(sprite);
+  layer->setKind(layer_type == 1 ? LayerKind::Group:
+                 layer_type == 2 ? LayerKind::Tilemap: LayerKind::Image);
+  if (layer_type == 2)
+    layer->setTileset(fgetl(f));
+  if (header->flags & ASE_FILE_FLAG_LAYER_WITH_UUID) {
+    std::string id(16, 0);
+    if (fread(&id[0], 1, 16, f) == 16)
+      layer->setUuid(id);
   }
 
-  if (layer) {
-    // flags
-    layer->setFlags(static_cast<LayerFlags>(flags));
-
-    // name
-    layer->setName(name.c_str());
-
-    // Child level
-    LayerFolder* parent = NULL;
-    if (child_level == *current_level)
-      parent = (*previous_layer)->parent();
-    else if (child_level > *current_level && (*previous_layer)->isFolder())
-      parent = static_cast<LayerFolder*>(*previous_layer);
-    else if (child_level < *current_level) {
-      // Ascend as many levels as the child_level dropped (a drop can
-      // skip several nested groups at once, not just one level).
-      parent = (*previous_layer)->parent();
-      for (int lvl = *current_level; lvl > child_level && parent; --lvl)
-        parent = parent->parent();
-    }
-
-    if (!parent) {
-      // Corrupt/unexpected child level sequence: fall back to the root
-      // folder instead of crashing on a NULL/invalid parent.
-      parent = sprite->folder();
-    }
-
-    parent->addLayer(layer);
-
-    *previous_layer = layer;
-    *current_level = child_level;
+  // Only transparent layers can have blend mode and opacity
+  if (!(flags & ASE_LAYER_FLAG_BACKGROUND) &&
+      (layer_type != 1 || (header->flags & ASE_FILE_FLAG_COMPOSITE_GROUPS))) {
+    if (blendmode >= 0 && blendmode <= int(BlendMode::DIVIDE))
+      layer->setBlendMode((BlendMode)blendmode);
+    if (header->flags & ASE_FILE_FLAG_LAYER_WITH_OPACITY)
+      layer->setOpacity(opacity);
   }
 
+  layer->setFlags(static_cast<LayerFlags>(flags));
+  layer->setName(name);
+  layer->setLevel(child_level > 255 ? 0: child_level);
+  sprite->folder()->addLayer(layer);
   return layer;
 }
 
-static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer)
+static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer, int level, bool uuid)
 {
   ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_LAYER);
+  const LayerImage* image = static_cast<const LayerImage*>(layer);
 
-  // Flags
   fputw(static_cast<int>(layer->flags()), f);
-
-  // Layer type
-  fputw(layer->isImage() ? 0: (layer->isFolder() ? 1: -1), f);
-
-  // Layer child level
-  LayerFolder* parent = layer->parent();
-  int child_level = -1;
-  while (parent != NULL) {
-    child_level++;
-    parent = parent->parent();
-  }
-  fputw(child_level, f);
+  fputw(static_cast<int>(layer->kind()), f);
+  fputw(level, f);
 
   // Default width & height, and blend mode
   fputw(0, f);
   fputw(0, f);
-  fputw(layer->isImage() ? (int)static_cast<const LayerImage*>(layer)->blendMode(): 0, f);
-  fputc(layer->isImage() ? (int)static_cast<const LayerImage*>(layer)->opacity(): 0, f);
-
-  // padding
+  fputw((int)image->blendMode(), f);
+  fputc(image->opacity(), f);
   ase_file_write_padding(f, 3);
-
-  /* layer name */
   ase_file_write_string(f, layer->name());
 
-  /* fop->setError("Layer name \"%s\" child level: %d\n", layer->name, child_level); */
+  if (layer->isTilemap())
+    fputl(layer->tileset(), f);
+
+  if (uuid) {
+    std::string id = layer->uuid();
+    if (id.size() != 16) {      // a new layer in a file that uses them
+      id.assign(16, 0);
+      for (char& c : id) c = char(rand() >> 7);
+    }
+    fwrite(id.data(), 1, 16, f);
+  }
+}
+
+// The file says the group before its children, and here it goes after.
+static void ase_groups_after_children(LayerFolder* root, const LayerList& layers)
+{
+  LayerList out;
+  std::vector<std::pair<int, Layer*>> open;
+  auto close = [&](int level) {
+    while (!open.empty() && open.back().first >= level) {
+      out.push_back(open.back().second);
+      open.pop_back();
+    }
+  };
+  for (Layer* layer : layers) {
+    int level = std::min(layer->rawLevel(), open.empty() ? 0: open.back().first+1);
+    close(level);
+    layer->setLevel(level);
+    if (layer->isGroup())
+      open.push_back(std::make_pair(level, layer));
+    else
+      out.push_back(layer);
+  }
+  close(0);
+  for (Layer* layer : out) root->removeLayer(layer);
+  for (Layer* layer : out) root->addLayer(layer);
+}
+
+static void ase_file_order(const LayerList& flat, const std::vector<int>& levels, int from, int to, LayerList& out, std::vector<int>& outLevels)
+{
+  for (int i=from; i<to; ++i) {
+    int level = levels[from], j = i;
+    for (int k=i; k<to; ++k) level = std::min(level, levels[k]);
+    while (j < to && levels[j] > level) ++j;
+    if (j >= to) j = to-1;
+    out.push_back(flat[j]);
+    outLevels.push_back(levels[j]);
+    if (j > i)
+      ase_file_order(flat, levels, i, j, out, outLevels);
+    i = j;
+  }
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1200,27 +1300,63 @@ static void write_compressed_image(FILE* f, const Image* image)
 // Cel Chunk
 //////////////////////////////////////////////////////////////////////
 
-static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
+static std::string ase_inflate(const std::string& in, size_t size)
+{
+  std::string out(size, 0);
+  z_stream z;
+  memset(&z, 0, sizeof(z));
+  if (inflateInit(&z) != Z_OK)
+    throw base::Exception("ZLib error in inflateInit().");
+  z.next_in = (Bytef*)in.data();
+  z.avail_in = in.size();
+  z.next_out = (Bytef*)&out[0];
+  z.avail_out = out.size();
+  inflate(&z, Z_FINISH);
+  inflateEnd(&z);
+  return out;
+}
+
+static std::string ase_deflate(const std::string& in)
+{
+  uLongf n = compressBound(in.size());
+  std::string out(n, 0);
+  if (compress((Bytef*)&out[0], &n, (const Bytef*)in.data(), in.size()) != Z_OK)
+    throw base::Exception("ZLib error in compress().");
+  out.resize(n);
+  return out;
+}
+
+static std::string ase_read_rest(FILE* f, long chunk_end)
+{
+  long n = chunk_end - ftell(f);
+  if (n <= 0 || n > 512*1024*1024) return "";
+  std::string b(n, 0);
+  b.resize(fread(&b[0], 1, n, f));
+  return b;
+}
+
+static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, const LayerList& layers, frame_t frame,
                                     PixelFormat pixelFormat,
                                     FileOp* fop, ASE_Header* header, size_t chunk_end)
 {
   /* read chunk data */
-  LayerIndex layer_index = LayerIndex(fgetw(f));
+  int layer_index = fgetw(f);
   int x = ((short)fgetw(f));
   int y = ((short)fgetw(f));
   int opacity = fgetc(f);
   int cel_type = fgetw(f);
+  int z = ((short)fgetw(f));
   Layer* layer;
 
-  ase_file_read_padding(f, 7);
+  ase_file_read_padding(f, 5);
 
-  layer = sprite->indexToLayer(layer_index);
+  layer = (layer_index >= 0 && layer_index < int(layers.size()) ? layers[layer_index]: nullptr);
   if (!layer) {
     fop->setError("Frame %d didn't found layer with index %d\n",
                   (int)frame, (int)layer_index);
     return NULL;
   }
-  if (!layer->isImage()) {
+  if (layer->isGroup() || layer->cel(frame)) {
     fop->setError("Invalid .ase file (frame %d in layer %d which does not contain images\n",
                   (int)frame, (int)layer_index);
     return NULL;
@@ -1269,7 +1405,7 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
         // There were a beta version that allow to the user specify
         // different X, Y, or opacity per link, in that case we must
         // create a copy.
-        if (link->x() == x && link->y() == y && link->opacity() == opacity) {
+        if (link->x() == x && link->y() == y && link->opacity() == opacity && link->data()->zIndex() == z) {
           cel = Cel::createLink(link);
           cel->setFrame(frame);
         }
@@ -1324,7 +1460,49 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
       break;
     }
 
+    case ASE_FILE_COMPRESSED_TILEMAP: {
+      int w = fgetw(f);
+      int h = fgetw(f);
+      int bits = fgetw(f);
+      uint32_t mid = fgetl(f), mx = fgetl(f), my = fgetl(f), md = fgetl(f);
+      ase_file_read_padding(f, 10);
+      TilesetRef set = sprite->extra()->set(layer->tileset());
+      if (!set || w <= 0 || h <= 0 || (bits != 32 && bits != 16 && bits != 8) ||
+          w*set->tw > int(kMaxFileImageDimension) || h*set->th > int(kMaxFileImageDimension)) {
+        fop->setError("Invalid tilemap in frame %d\n", (int)frame);
+        break;
+      }
+      int bytes = bits/8;
+      std::string b = ase_inflate(ase_read_rest(f, chunk_end), size_t(w)*h*bytes);
+      auto grid = std::make_shared<TileGrid>();
+      grid->w = w;
+      grid->h = h;
+      grid->pos = gfx::Point(x, y);
+      grid->t.resize(size_t(w)*h);
+      // Tile 0 wasn't the empty one in old files
+      bool old = !(set->flags & 4);
+      for (size_t i=0; i<grid->t.size(); ++i) {
+        uint32_t v = 0;
+        for (int k=0; k<bytes; ++k) v |= uint32_t(uint8_t(b[i*bytes+k])) << (8*k);
+        uint32_t id = v & mid;
+        if (old) id = (v == (bits == 32 ? 0xffffffffu: (1u << bits)-1) ? 0: id+1);
+        if (id >= set->tiles.size()) id = 0;
+        grid->t[i] = id | (id && (v & mx) ? kTileFlipX: 0) | (id && (v & my) ? kTileFlipY: 0) | (id && (v & md) ? kTileFlipD: 0);
+      }
+      ImageRef image = render_tile_grid(*grid, *set, pixelFormat, sprite->transparentColor());
+      grid->image = image->id();
+      grid->version = image->version();
+      cel = std::make_shared<Cel>(frame, image);
+      cel->setPosition(x, y);
+      cel->setOpacity(opacity);
+      cel->data()->setGrid(grid);
+      break;
+    }
+
   }
+
+  if (cel)
+    cel->data()->setZIndex(z);
 
   if (cel)
     static_cast<LayerImage*>(layer)->addCel(cel);
@@ -1333,20 +1511,23 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
 }
 
 static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
-                                     const Cel* cel, const LayerImage* layer, const Sprite* sprite)
+                                     const Cel* cel, const LayerImage* layer, int layer_index, const Sprite* sprite)
 {
   ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_CEL);
 
-  int layer_index = sprite->layerToIndex(layer);
   auto link = cel->link();
-  int cel_type = (link ? ASE_FILE_LINK_CEL: ASE_FILE_COMPRESSED_CEL);
+  TilesetRef set = (layer->isTilemap() ? sprite->extra()->set(layer->tileset()): nullptr);
+  TileGridRef grid = cel->data()->grid();
+  int cel_type = (link ? ASE_FILE_LINK_CEL:
+                  set && grid ? ASE_FILE_COMPRESSED_TILEMAP: ASE_FILE_COMPRESSED_CEL);
 
   fputw(layer_index, f);
   fputw(cel->x(), f);
   fputw(cel->y(), f);
   fputc(cel->opacity(), f);
   fputw(cel_type, f);
-  ase_file_write_padding(f, 7);
+  fputw(cel->data()->zIndex(), f);
+  ase_file_write_padding(f, 5);
 
   switch (cel_type) {
 
@@ -1387,6 +1568,27 @@ static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
       fputw(link->frame(), f);
       break;
 
+    case ASE_FILE_COMPRESSED_TILEMAP: {
+      bool old = !(set->flags & 4);
+      fputw(grid->w, f);
+      fputw(grid->h, f);
+      fputw(32, f);
+      fputl(kTileId, f);
+      fputl(kTileFlipX, f);
+      fputl(kTileFlipY, f);
+      fputl(kTileFlipD, f);
+      ase_file_write_padding(f, 10);
+      std::string b;
+      b.reserve(grid->t.size()*4);
+      for (uint32_t v : grid->t) {
+        if (old) v = (v & kTileId ? v-1: 0xffffffffu);
+        for (int k=0; k<4; ++k) b += char(v >> (8*k));
+      }
+      b = ase_deflate(b);
+      fwrite(b.data(), 1, b.size(), f);
+      break;
+    }
+
     case ASE_FILE_COMPRESSED_CEL: {
       const Image* image = cel->image();
 
@@ -1418,6 +1620,129 @@ static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
       }
       break;
     }
+  }
+}
+
+static std::shared_ptr<Tileset> ase_file_read_tileset_chunk(FILE* f, Sprite* sprite, long chunk_end, FileOp* fop, ASE_Header* header, bool* shifted)
+{
+  auto set = std::make_shared<Tileset>();
+  set->id = fgetl(f);
+  set->flags = fgetl(f);
+  int n = fgetl(f);
+  set->tw = fgetw(f);
+  set->th = fgetw(f);
+  set->base = ((short)fgetw(f));
+  ase_file_read_padding(f, 14);
+  set->name = ase_file_read_string(f);
+  if (set->tw < 1 || set->th < 1 || set->tw > 4096 || set->th > 4096 || n < 0 || n > 0xfffff ||
+      double(set->tw)*set->th*n > 1 << 28) {
+    fop->setError("Invalid tileset\n");
+    return nullptr;
+  }
+  if (set->flags & 1) {
+    set->extFile = fgetl(f);
+    set->extId = fgetl(f);
+  }
+  PixelFormat format = sprite->pixelFormat();
+  int bpp = (format == IMAGE_RGB ? 4: format == IMAGE_GRAYSCALE ? 2: 1);
+  std::string b;
+  if (set->flags & 2) {
+    fgetl(f);                   // length of the data
+    b = ase_inflate(ase_read_rest(f, chunk_end), size_t(set->tw)*set->th*n*bpp);
+  }
+  else
+    b.assign(size_t(set->tw)*set->th*n*bpp, 0);
+
+  *shifted = !(set->flags & 4);
+  if (*shifted || !n)
+    set->tiles.push_back(empty_tile(*set, format, sprite->transparentColor()));
+  size_t o = 0;
+  auto next = [&]() -> int { return uint8_t(b[o++]); };
+  for (int i=0; i<n; ++i) {
+    ImageRef image(Image::create(format, set->tw, set->th));
+    image->setMaskColor(sprite->transparentColor());
+    for (int y=0; y<set->th; ++y)
+      for (int x=0; x<set->tw; ++x) {
+        color_t c;
+        if (bpp == 4) { int r = next(), g = next(), bl = next(), a = next(); c = rgba(r, g, bl, a); }
+        else if (bpp == 2) { int v = next(), a = next(); c = graya(v, a); }
+        else c = next();
+        put_pixel(image.get(), x, y, c);
+      }
+    set->tiles.push_back(image);
+  }
+  return set;
+}
+
+static void ase_file_write_tileset_chunk(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Tileset* set)
+{
+  ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_TILESET);
+  size_t first = (set->flags & 4 ? 0: 1);
+  fputl(set->id, f);
+  fputl(set->flags | 2, f);
+  fputl(set->tiles.size()-first, f);
+  fputw(set->tw, f);
+  fputw(set->th, f);
+  fputw(set->base, f);
+  ase_file_write_padding(f, 14);
+  ase_file_write_string(f, set->name);
+  if (set->flags & 1) {
+    fputl(set->extFile, f);
+    fputl(set->extId, f);
+  }
+  std::string b;
+  for (size_t i=first; i<set->tiles.size(); ++i) {
+    const Image* image = set->tiles[i].get();
+    for (int y=0; y<set->th; ++y)
+      for (int x=0; x<set->tw; ++x) {
+        color_t c = get_pixel(image, x, y);
+        if (sprite->pixelFormat() == IMAGE_RGB) {
+          b += char(rgba_getr(c));
+          b += char(rgba_getg(c));
+          b += char(rgba_getb(c));
+          b += char(rgba_geta(c));
+        }
+        else if (sprite->pixelFormat() == IMAGE_GRAYSCALE) {
+          b += char(graya_getv(c));
+          b += char(graya_geta(c));
+        }
+        else
+          b += char(c);
+      }
+  }
+  b = ase_deflate(b);
+  fputl(b.size(), f);
+  fwrite(b.data(), 1, b.size(), f);
+}
+
+static void ase_file_read_slice_chunk(FILE* f, long chunk_end, Slice* slice)
+{
+  uint32_t n = fgetl(f);
+  slice->flags = fgetl(f);
+  fgetl(f);
+  slice->name = ase_file_read_string(f);
+  for (uint32_t i=0; i<n && ftell(f) < chunk_end; ++i) {
+    SliceKey k;
+    k.frame = fgetl(f);
+    k.x = fgetl(f); k.y = fgetl(f); k.w = fgetl(f); k.h = fgetl(f);
+    if (slice->flags & 1) { k.cx = fgetl(f); k.cy = fgetl(f); k.cw = fgetl(f); k.ch = fgetl(f); }
+    if (slice->flags & 2) { k.px = fgetl(f); k.py = fgetl(f); }
+    slice->keys.push_back(k);
+  }
+}
+
+static void ase_file_write_slice_chunk(FILE* f, ASE_FrameHeader* frame_header, const Slice& slice)
+{
+  ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_SLICE);
+  fputl(slice.keys.size(), f);
+  fputl(slice.flags, f);
+  fputl(0, f);
+  ase_file_write_string(f, slice.name);
+  for (const auto& k : slice.keys) {
+    fputl(k.frame, f);
+    fputl(k.x, f); fputl(k.y, f); fputl(k.w, f); fputl(k.h, f);
+    if (slice.flags & 1) { fputl(k.cx, f); fputl(k.cy, f); fputl(k.cw, f); fputl(k.ch, f); }
+    if (slice.flags & 2) { fputl(k.px, f); fputl(k.py, f); }
   }
 }
 
@@ -1481,8 +1806,9 @@ static void ase_file_write_mask_chunk(FILE* f, ASE_FrameHeader* frame_header, Ma
 }
 #endif
 
-static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
+static std::vector<FrameTag*> ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
 {
+  std::vector<FrameTag*> result;
   size_t tags = fgetw(f);
 
   fgetl(f);                     // 8 reserved bytes
@@ -1494,12 +1820,13 @@ static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
     int aniDir = fgetc(f);
     if (aniDir != int(AniDir::FORWARD) &&
         aniDir != int(AniDir::REVERSE) &&
-        aniDir != int(AniDir::PING_PONG)) {
+        aniDir != int(AniDir::PING_PONG) &&
+        aniDir != int(AniDir::PING_PONG_REVERSE)) {
       aniDir = int(AniDir::FORWARD);
     }
 
-    fgetl(f);                     // 8 reserved bytes
-    fgetl(f);
+    int repeat = fgetw(f);
+    ase_file_read_padding(f, 6);
 
     int r = fgetc(f);
     int g = fgetc(f);
@@ -1512,8 +1839,11 @@ static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
     tag->setColor(doc::rgba(r, g, b, 255));
     tag->setName(name);
     tag->setAniDir((AniDir)aniDir);
+    tag->setRepeat(repeat);
     frameTags->add(tag);
+    result.push_back(tag);
   }
+  return result;
 }
 
 static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_header, const FrameTags* frameTags)
@@ -1530,8 +1860,8 @@ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_head
     fputw(tag->toFrame(), f);
     fputc((int)tag->aniDir(), f);
 
-    fputl(0, f);  // 8 reserved bytes
-    fputl(0, f);
+    fputw(tag->repeat(), f);
+    ase_file_write_padding(f, 6);
 
     fputc(doc::rgba_getr(tag->color()), f);
     fputc(doc::rgba_getg(tag->color()), f);
@@ -1542,7 +1872,7 @@ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_head
   }
 }
 
-static void ase_file_read_user_data_chunk(FILE* f, UserData* userData)
+static void ase_file_read_user_data_chunk(FILE* f, UserData* userData, long chunk_end)
 {
   size_t flags = fgetl(f);
 
@@ -1558,6 +1888,9 @@ static void ase_file_read_user_data_chunk(FILE* f, UserData* userData)
     int a = fgetc(f);
     userData->setColor(doc::rgba(r, g, b, a));
   }
+
+  if (flags & ASE_USER_DATA_FLAG_HAS_PROPERTIES)
+    userData->setProps(ase_read_rest(f, chunk_end));
 }
 
 static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_header, const UserData* userData)
@@ -1569,6 +1902,8 @@ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_heade
     flags |= ASE_USER_DATA_FLAG_HAS_TEXT;
   if (doc::rgba_geta(userData->color()))
     flags |= ASE_USER_DATA_FLAG_HAS_COLOR;
+  if (!userData->props().empty())
+    flags |= ASE_USER_DATA_FLAG_HAS_PROPERTIES;
   fputl(flags, f);
 
   if (flags & ASE_USER_DATA_FLAG_HAS_TEXT)
@@ -1580,74 +1915,9 @@ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_heade
     fputc(doc::rgba_getb(userData->color()), f);
     fputc(doc::rgba_geta(userData->color()), f);
   }
-}
 
-static bool ase_has_groups(LayerFolder* folder)
-{
-  for (Layer* child : folder->getLayersList()) {
-    if (child->isFolder())
-      return true;
-  }
-  return false;
-}
-
-// Recursively walks "folder" (in stack order) collecting every image
-// layer (renamed to reflect the group chain it was found in) and every
-// group folder found underneath it, both in depth-first order.
-static void ase_collect_flattened_layers(LayerFolder* folder, LayerFolder* root,
-                                          LayerList& outImageLayers, LayerList& outFolders)
-{
-  for (Layer* child : folder->getLayersList()) {
-    if (child->isFolder()) {
-      ase_collect_flattened_layers(static_cast<LayerFolder*>(child), root,
-                                    outImageLayers, outFolders);
-      outFolders.push_back(child);
-    }
-    else {
-      if (folder != root) {
-        // Create a new name adding all group layer names
-        std::string name;
-        for (Layer* layer=child; layer!=root; layer=layer->parent()) {
-          if (!name.empty())
-            name.insert(0, "-");
-          name.insert(0, layer->name());
-        }
-        child->setName(name);
-      }
-      outImageLayers.push_back(child);
-    }
-  }
-}
-
-// Moves every image layer nested inside a group directly under "root",
-// preserving their original relative stacking order, and destroys the
-// (now-empty) groups. Unlike a naive "reparent as we go" approach, this
-// avoids moving layers to the top of the stack, which would silently
-// reorder the visible composition of files with more than one group.
-static void ase_ungroup_all(LayerFolder* root)
-{
-  LayerList imageLayers, folders;
-  ase_collect_flattened_layers(root, root, imageLayers, folders);
-
-  // Detach every collected layer/folder from its current parent first,
-  // so none of the folders we are about to delete still owns a layer
-  // (or nested folder) we need to keep.
-  for (Layer* layer : imageLayers)
-    layer->parent()->removeLayer(layer);
-  for (Layer* folder : folders)
-    folder->parent()->removeLayer(folder);
-
-  for (Layer* folder : folders) {
-    ASSERT(static_cast<LayerFolder*>(folder)->getLayersCount() == 0);
-    delete folder;
-  }
-
-  // Re-add the image layers to the root, in their original relative
-  // stacking order.
-  for (Layer* layer : imageLayers)
-    root->addLayer(layer);
-
-  ASSERT(!ase_has_groups(root));
+  if (flags & ASE_USER_DATA_FLAG_HAS_PROPERTIES)
+    fwrite(userData->props().data(), 1, userData->props().size(), f);
 }
 
 } // namespace app

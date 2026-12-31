@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -11,6 +12,7 @@
 #include "doc/color.h"
 #include "doc/frame.h"
 #include "doc/object.h"
+#include "doc/user_data.h"
 
 #include <string>
 
@@ -30,6 +32,11 @@ namespace doc {
     color_t color() const { return m_color; }
     AniDir aniDir() const { return m_aniDir; }
 
+    int repeat() const { return m_repeat; }
+    void setRepeat(int n) { m_repeat = n; }
+    const UserData& userData() const { return m_data; }
+    void setUserData(const UserData& d) { m_data = d; }
+
     void setFrameRange(frame_t from, frame_t to);
     void setName(const std::string& name);
     void setColor(color_t color);
@@ -43,6 +50,8 @@ namespace doc {
     color_t m_color;
     std::string m_name;
     AniDir m_aniDir;
+    int m_repeat = 0;
+    UserData m_data;
 
     // Disable operator=
     FrameTag& operator=(FrameTag&);

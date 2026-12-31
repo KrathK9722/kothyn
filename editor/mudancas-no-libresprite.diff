@@ -1,3 +1,100 @@
+diff --git a/src/app/cmd/add_layer.cpp b/src/app/cmd/add_layer.cpp
+index 3d9241f..4c273af 100644
+--- a/src/app/cmd/add_layer.cpp
++++ b/src/app/cmd/add_layer.cpp
+@@ -17,6 +17,9 @@
+ #include "doc/layer_io.h"
+ #include "doc/subobjects_io.h"
+ 
++#include <algorithm>
++#include <vector>
++
+ namespace app {
+ namespace cmd {
+ 
+@@ -66,6 +69,16 @@ void AddLayer::onRedo()
+ 
+ void AddLayer::addLayer(Layer* folder, Layer* newLayer, Layer* afterThis)
+ {
++  // A new layer in the middle of a group belongs to that group
++  if (afterThis) {
++    const LayerList& l = static_cast<LayerFolder*>(folder)->getLayersList();
++    std::vector<int> v = layer_levels(l);
++    size_t i = std::find(l.begin(), l.end(), afterThis) - l.begin();
++    if (i+1 < l.size()) {
++      int need = v[i] - (newLayer->isGroup() ? 1: 0);
++      if (newLayer->rawLevel() < need) newLayer->setLevel(need);
++    }
++  }
+   static_cast<LayerFolder*>(folder)->addLayer(newLayer);
+   static_cast<LayerFolder*>(folder)->stackLayer(newLayer, afterThis);
+   folder->incrementVersion();
+diff --git a/src/app/commands/cmd_background_from_layer.cpp b/src/app/commands/cmd_background_from_layer.cpp
+index f78c9c6..a2a2866 100644
+--- a/src/app/commands/cmd_background_from_layer.cpp
++++ b/src/app/commands/cmd_background_from_layer.cpp
+@@ -39,6 +39,10 @@ BackgroundFromLayerCommand::BackgroundFromLayerCommand()
+ 
+ bool BackgroundFromLayerCommand::onEnabled(Context* context)
+ {
++  const Layer* layer = context->activeSite().layer();
++  if (!layer || layer->isTilemap() || layer->group())
++    return false;
++
+   return
+     context->checkFlags(ContextFlags::ActiveDocumentIsWritable |
+                         ContextFlags::ActiveLayerIsVisible |
+diff --git a/src/app/commands/cmd_cel_properties.cpp b/src/app/commands/cmd_cel_properties.cpp
+index 74fa529..0a127cc 100644
+--- a/src/app/commands/cmd_cel_properties.cpp
++++ b/src/app/commands/cmd_cel_properties.cpp
+@@ -35,6 +35,8 @@
+ 
+ #include "cel_properties.xml.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ using namespace ui;
+@@ -305,6 +307,9 @@ bool CelPropertiesCommand::onEnabled(Context* context)
+ 
+ void CelPropertiesCommand::onExecute(Context* context)
+ {
++  if (shell_window("cel", 0))
++    return;
++
+   ContextReader reader(context);
+ 
+   if (!g_window)
+diff --git a/src/app/commands/cmd_duplicate_layer.cpp b/src/app/commands/cmd_duplicate_layer.cpp
+index a2cf341..6acb973 100644
+--- a/src/app/commands/cmd_duplicate_layer.cpp
++++ b/src/app/commands/cmd_duplicate_layer.cpp
+@@ -23,6 +23,8 @@
+ #include "doc/sprite.h"
+ #include "ui/ui.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ class DuplicateLayerCommand : public Command {
+@@ -51,6 +53,14 @@ bool DuplicateLayerCommand::onEnabled(Context* context)
+ 
+ void DuplicateLayerCommand::onExecute(Context* context)
+ {
++  {
++    const Site site = context->activeSite();
++    if (site.layer() && (site.layer()->isGroup() || site.layer()->group()) && layer_hook) {
++      layer_hook("duplica", int(site.sprite()->layerToIndex(site.layer())), 0);
++      return;
++    }
++  }
++
+   ContextWriter writer(context);
+   Document* document = writer.document();
+ 
 diff --git a/src/app/commands/cmd_export_sprite_sheet.cpp b/src/app/commands/cmd_export_sprite_sheet.cpp
 index ec9148c..ed8327f 100644
 --- a/src/app/commands/cmd_export_sprite_sheet.cpp
@@ -11,6 +108,188 @@ index ec9148c..ed8327f 100644
  
    // Copy background and grid preferences
    {
+diff --git a/src/app/commands/cmd_frame_properties.cpp b/src/app/commands/cmd_frame_properties.cpp
+index dd52bbc..f05ac12 100644
+--- a/src/app/commands/cmd_frame_properties.cpp
++++ b/src/app/commands/cmd_frame_properties.cpp
+@@ -22,6 +22,8 @@
+ 
+ #include "frame_properties.xml.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ using namespace ui;
+@@ -78,6 +80,9 @@ bool FramePropertiesCommand::onEnabled(Context* context)
+ 
+ void FramePropertiesCommand::onExecute(Context* context)
+ {
++  if (shell_window("quadro", 0))
++    return;
++
+   const ContextReader reader(context);
+   const Sprite* sprite = reader.sprite();
+ 
+diff --git a/src/app/commands/cmd_frame_tag_properties.cpp b/src/app/commands/cmd_frame_tag_properties.cpp
+index 8eab96a..2d58d44 100644
+--- a/src/app/commands/cmd_frame_tag_properties.cpp
++++ b/src/app/commands/cmd_frame_tag_properties.cpp
+@@ -25,6 +25,8 @@
+ #include "doc/frame_tag.h"
+ #include "doc/sprite.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ using namespace ui;
+@@ -85,6 +87,9 @@ void FrameTagPropertiesCommand::onExecute(Context* context)
+   if (!foundTag)
+     return;
+ 
++  if (shell_window("etiqueta", int(foundTag->id())))
++    return;
++
+   FrameTagWindow window(sprite, foundTag);
+   if (!window.show())
+     return;
+diff --git a/src/app/commands/cmd_import_sprite_sheet.cpp b/src/app/commands/cmd_import_sprite_sheet.cpp
+index 3241a41..08d9e4c 100644
+--- a/src/app/commands/cmd_import_sprite_sheet.cpp
++++ b/src/app/commands/cmd_import_sprite_sheet.cpp
+@@ -39,6 +39,9 @@
+ 
+ #include "import_sprite_sheet.xml.h"
+ 
++#include "app/commands/params.h"
++#include <cstdlib>
++
+ namespace app {
+ 
+ using namespace ui;
+@@ -293,7 +296,13 @@ public:
+   Command* clone() const override { return new ImportSpriteSheetCommand(*this); }
+ 
+ protected:
++  void onLoadParams(const Params& params) override {
++    m_params = params;
++  }
+   virtual void onExecute(Context* context) override;
++
++private:
++  Params m_params;              // with "width", it doesn't open the window
+ };
+ 
+ ImportSpriteSheetCommand::ImportSpriteSheetCommand()
+@@ -305,17 +314,37 @@ ImportSpriteSheetCommand::ImportSpriteSheetCommand()
+ 
+ void ImportSpriteSheetCommand::onExecute(Context* context)
+ {
+-  ImportSpriteSheetWindow window(context);
++  Document* document = nullptr;
++  DocumentPreferences* docPref = nullptr;
++  gfx::Rect frameBounds;
++  bool partialTiles = false;
++  bool skipEmpty = false;
++  auto sheetType = app::SpriteSheetType::Rows;
++  auto number = [this](const char* name) { return std::atoi(m_params.get(name).c_str()); };
++
++  if (number("width") > 0 && number("height") > 0) {
++    document = context->activeDocument();
++    if (!document)
++      return;
++    docPref = &Preferences::instance().document(document);
++    frameBounds = gfx::Rect(number("x"), number("y"), number("width"), number("height"));
++    skipEmpty = number("skipEmpty") != 0;
++    if (number("columns"))
++      sheetType = app::SpriteSheetType::Columns;
++  }
++  else {
++    ImportSpriteSheetWindow window(context);
+ 
+-  window.openWindowInForeground();
+-  if (!window.ok())
+-    return;
++    window.openWindowInForeground();
++    if (!window.ok())
++      return;
+ 
+-  Document* document = window.document();
+-  DocumentPreferences* docPref = window.docPref();
+-  gfx::Rect frameBounds = window.frameBounds();
+-  bool partialTiles = window.partialTilesValue();
+-  auto sheetType = window.sheetTypeValue();
++    document = window.document();
++    docPref = window.docPref();
++    frameBounds = window.frameBounds();
++    partialTiles = window.partialTilesValue();
++    sheetType = window.sheetTypeValue();
++  }
+ 
+   ASSERT(document);
+   if (!document)
+@@ -376,6 +405,19 @@ void ImportSpriteSheetCommand::onExecute(Context* context)
+         resultImage.get(), sprite, currentFrame,
+         gfx::Clip(0, 0, tileRect));
+ 
++      if (skipEmpty) {
++        bool empty = true;
++        for (int v=0; v<resultImage->height() && empty; ++v)
++          for (int u=0; u<resultImage->width(); ++u) {
++            color_t c = resultImage->getPixel(u, v);
++            if (sprite->pixelFormat() == IMAGE_RGB ? rgba_geta(c) != 0:
++                sprite->pixelFormat() == IMAGE_GRAYSCALE ? graya_geta(c) != 0:
++                c != sprite->transparentColor()) { empty = false; break; }
++          }
++        if (empty)
++          continue;
++      }
++
+       animation.push_back(resultImage);
+     }
+ 
+diff --git a/src/app/commands/cmd_layer_properties.cpp b/src/app/commands/cmd_layer_properties.cpp
+index a4a7eaf..2940389 100644
+--- a/src/app/commands/cmd_layer_properties.cpp
++++ b/src/app/commands/cmd_layer_properties.cpp
+@@ -34,6 +34,8 @@
+ 
+ #include "layer_properties.xml.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ using namespace ui;
+@@ -293,6 +295,9 @@ bool LayerPropertiesCommand::onEnabled(Context* context)
+ 
+ void LayerPropertiesCommand::onExecute(Context* context)
+ {
++  if (shell_window("camada", 0))
++    return;
++
+   ContextReader reader(context);
+   LayerImage* layer = static_cast<LayerImage*>(reader.layer());
+ 
+diff --git a/src/app/commands/cmd_merge_down_layer.cpp b/src/app/commands/cmd_merge_down_layer.cpp
+index 7a55957..561e133 100644
+--- a/src/app/commands/cmd_merge_down_layer.cpp
++++ b/src/app/commands/cmd_merge_down_layer.cpp
+@@ -56,11 +56,11 @@ bool MergeDownLayerCommand::onEnabled(Context* context)
+     return false;
+ 
+   Layer* src_layer = writer.layer();
+-  if (!src_layer || !src_layer->isImage())
++  if (!src_layer || !src_layer->isImage() || !src_layer->isEditable())
+     return false;
+ 
+   Layer* dst_layer = src_layer->getPrevious();
+-  if (!dst_layer || !dst_layer->isImage())
++  if (!dst_layer || !dst_layer->isImage() || !dst_layer->isEditable() || dst_layer->group() != src_layer->group())
+     return false;
+ 
+   return true;
 diff --git a/src/app/commands/cmd_new_file.cpp b/src/app/commands/cmd_new_file.cpp
 index 7f01601..96bac6f 100644
 --- a/src/app/commands/cmd_new_file.cpp
@@ -91,11 +370,51 @@ index bf98279..157ffc1 100644
                (int)context->activeSite().frame()+1,
                (int)sprite->totalFrames());
  
+diff --git a/src/app/commands/cmd_new_frame_tag.cpp b/src/app/commands/cmd_new_frame_tag.cpp
+index ea05b14..7214c1a 100644
+--- a/src/app/commands/cmd_new_frame_tag.cpp
++++ b/src/app/commands/cmd_new_frame_tag.cpp
+@@ -21,6 +21,8 @@
+ 
+ #include <stdexcept>
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ using namespace doc;
+@@ -50,6 +52,9 @@ bool NewFrameTagCommand::onEnabled(Context* context)
+ 
+ void NewFrameTagCommand::onExecute(Context* context)
+ {
++  if (shell_window("etiqueta", 0))
++    return;
++
+   const ContextReader reader(context);
+   const Sprite* sprite(reader.sprite());
+   frame_t from = reader.frame();
 diff --git a/src/app/commands/cmd_new_layer.cpp b/src/app/commands/cmd_new_layer.cpp
-index 57acd52..cb3fc9b 100644
+index 57acd52..3cad948 100644
 --- a/src/app/commands/cmd_new_layer.cpp
 +++ b/src/app/commands/cmd_new_layer.cpp
-@@ -119,7 +119,7 @@ void NewLayerCommand::onExecute(Context* context)
+@@ -111,15 +111,22 @@ void NewLayerCommand::onExecute(Context* context)
+ 
+     // If "top" parameter is false, create the layer above the active
+     // one.
+-    if (activeLayer && !m_top)
+-      api.restackLayerAfter(layer, activeLayer);
++    if (activeLayer && !m_top) {
++      // On an open group it goes inside, on top of its other layers
++      bool inside = (activeLayer->isGroup() && !activeLayer->hasFlags(LayerFlags::Collapsed));
++      int level = activeLayer->level() + (inside ? 1: 0);
++      Layer* after = (inside ? activeLayer->getPrevious(): activeLayer);
++      layer->setLevel(level);
++      if (after != layer->getPrevious() || !after)
++        api.restackLayerAfter(layer, after);
++    }
+ 
+     transaction.commit();
+   }
    update_screen_for_document(document);
  
    StatusBar::instance()->invalidate();
@@ -104,7 +423,7 @@ index 57acd52..cb3fc9b 100644
  
    App::instance()->mainWindow()->popTimeline();
  }
-@@ -127,7 +127,7 @@ void NewLayerCommand::onExecute(Context* context)
+@@ -127,7 +134,7 @@ void NewLayerCommand::onExecute(Context* context)
  static std::string get_unique_layer_name(Sprite* sprite)
  {
    char buf[1024];
@@ -113,6 +432,17 @@ index 57acd52..cb3fc9b 100644
    return buf;
  }
  
+@@ -135,8 +142,8 @@ static int get_max_layer_num(Layer* layer)
+ {
+   int max = 0;
+ 
+-  if (std::strncmp(layer->name().c_str(), "Layer ", 6) == 0)
+-    max = std::strtol(layer->name().c_str()+6, NULL, 10);
++  if (std::strncmp(layer->name().c_str(), "Camada ", 7) == 0)
++    max = std::strtol(layer->name().c_str()+7, NULL, 10);
+ 
+   if (layer->isFolder()) {
+     LayerIterator it = static_cast<LayerFolder*>(layer)->getLayerBegin();
 diff --git a/src/app/commands/cmd_new_layer_set.cpp b/src/app/commands/cmd_new_layer_set.cpp
 index c5472f9..810b682 100644
 --- a/src/app/commands/cmd_new_layer_set.cpp
@@ -127,10 +457,46 @@ index c5472f9..810b682 100644
  
  Command* CommandFactory::createNewLayerSetCommand()
 diff --git a/src/app/commands/cmd_remove_layer.cpp b/src/app/commands/cmd_remove_layer.cpp
-index 6fee800..59335f9 100644
+index 6fee800..4984971 100644
 --- a/src/app/commands/cmd_remove_layer.cpp
 +++ b/src/app/commands/cmd_remove_layer.cpp
-@@ -76,7 +76,7 @@ void RemoveLayerCommand::onExecute(Context* context)
+@@ -22,6 +22,8 @@
+ #include "ui/alert.h"
+ #include "ui/widget.h"
+ 
++#include "app/tiles.h"
++
+ namespace app {
+ 
+ class RemoveLayerCommand : public Command {
+@@ -43,6 +45,11 @@ RemoveLayerCommand::RemoveLayerCommand()
+ 
+ bool RemoveLayerCommand::onEnabled(Context* context)
+ {
++  {
++    const Site site = context->activeSite();
++    if (site.layer() && site.layer()->isGroup())
++      return true;
++  }
+   return context->checkFlags(ContextFlags::ActiveDocumentIsWritable |
+                              ContextFlags::HasActiveSprite |
+                              ContextFlags::HasActiveLayer |
+@@ -51,6 +58,14 @@ bool RemoveLayerCommand::onEnabled(Context* context)
+ 
+ void RemoveLayerCommand::onExecute(Context* context)
+ {
++  {
++    const Site site = context->activeSite();
++    if (site.layer() && site.layer()->isGroup() && layer_hook) {
++      layer_hook("tira", int(site.sprite()->layerToIndex(site.layer())), 0);
++      return;
++    }
++  }
++
+   std::string layer_name;
+   ContextWriter writer(context);
+   Document* document(writer.document());
+@@ -76,7 +91,7 @@ void RemoveLayerCommand::onExecute(Context* context)
            ui::Alert::show("Warning"
                             "<<One or more of the selected layers are hidden."
                             "<<Do you really want to delete them?"
@@ -139,7 +505,7 @@ index 6fee800..59335f9 100644
          return;
  
        Transaction transaction(writer.context(), "Remove Layer");
-@@ -94,9 +94,9 @@ void RemoveLayerCommand::onExecute(Context* context)
+@@ -94,9 +109,9 @@ void RemoveLayerCommand::onExecute(Context* context)
  
        if (!layer->isVisible() &&
            ui::Alert::show("Warning"
@@ -151,7 +517,7 @@ index 6fee800..59335f9 100644
          return;
  
        layer_name = layer->name();
-@@ -111,9 +111,9 @@ void RemoveLayerCommand::onExecute(Context* context)
+@@ -111,9 +126,9 @@ void RemoveLayerCommand::onExecute(Context* context)
  
    StatusBar::instance()->invalidate();
    if (!layer_name.empty())
@@ -207,6 +573,1144 @@ index 9ebcb07..ccaa336 100644
    int normalPeriod = 60*Preferences::instance().general.dataRecoveryPeriod();
    int lockedPeriod = 10;
  #if 0                           // Just for testing purposes
+diff --git a/src/app/document.cpp b/src/app/document.cpp
+index 1db3205..d37d4b1 100644
+--- a/src/app/document.cpp
++++ b/src/app/document.cpp
+@@ -283,6 +283,7 @@ void Document::copyLayerContent(const Layer* sourceLayer0, Document* destDoc, La
+   destLayer0->setName(sourceLayer0->name());
+   destLayer0->setFlags(dstFlags);
+   destLayer0->setUserData(sourceLayer0->userData());
++  destLayer0->copyExtra(sourceLayer0);
+ 
+   if (sourceLayer0->isImage() && destLayer0->isImage()) {
+     const LayerImage* sourceLayer = static_cast<const LayerImage*>(sourceLayer0);
+@@ -376,6 +377,8 @@ Document* Document::duplicate(DuplicateType type) const
+   for (frame_t i(0); i < sourceSprite->totalFrames(); ++i)
+     spriteCopy->setFrameDuration(i, sourceSprite->frameDuration(i));
+ 
++  spriteCopy->setExtra(sourceSprite->extra());
++
+   // Copy frame tags
+   for (const FrameTag* tag : sourceSprite->frameTags())
+     spriteCopy->frameTags().add(new FrameTag(*tag));
+diff --git a/src/app/file/ase_format.cpp b/src/app/file/ase_format.cpp
+index 5c74d6e..2bceccd 100644
+--- a/src/app/file/ase_format.cpp
++++ b/src/app/file/ase_format.cpp
+@@ -14,6 +14,7 @@
+ #include "app/file/file.h"
+ #include "app/file/file_format.h"
+ #include "app/file/format_options.h"
++#include "app/tiles.h"
+ #include "base/cfile.h"
+ #include "base/exception.h"
+ #include "base/file_handle.h"
+@@ -22,13 +23,20 @@
+ #include "ui/alert.h"
+ #include "zlib.h"
+ 
++#include <algorithm>
+ #include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <functional>
++#include <map>
+ #include <memory>
+ 
+ #define ASE_FILE_MAGIC                      0xA5E0
+ #define ASE_FILE_FRAME_MAGIC                0xF1FA
+ 
+ #define ASE_FILE_FLAG_LAYER_WITH_OPACITY     1
++#define ASE_FILE_FLAG_COMPOSITE_GROUPS       2
++#define ASE_FILE_FLAG_LAYER_WITH_UUID        4
+ 
+ #define ASE_FILE_CHUNK_FLI_COLOR2           4
+ #define ASE_FILE_CHUNK_FLI_COLOR            11
+@@ -50,6 +58,7 @@
+ #define ASE_FILE_RAW_CEL                    0
+ #define ASE_FILE_LINK_CEL                   1
+ #define ASE_FILE_COMPRESSED_CEL             2
++#define ASE_FILE_COMPRESSED_TILEMAP         3
+ 
+ #define ASE_LAYER_FLAG_VISIBLE              1
+ #define ASE_LAYER_FLAG_EDITABLE             2
+@@ -61,6 +70,7 @@
+ 
+ #define ASE_USER_DATA_FLAG_HAS_TEXT         1
+ #define ASE_USER_DATA_FLAG_HAS_COLOR        2
++#define ASE_USER_DATA_FLAG_HAS_PROPERTIES   4
+ 
+ namespace app {
+ 
+@@ -82,6 +92,7 @@ struct ASE_Header {
+   uint8_t transparent_index;
+   uint8_t ignore[3];
+   uint16_t ncolors;
++  std::string extra;    // pixel ratio and grid, as they came
+ };
+ 
+ struct ASE_FrameHeader {
+@@ -105,8 +116,8 @@ static void ase_file_read_frame_header(FILE* f, ASE_FrameHeader* frame_header);
+ static void ase_file_prepare_frame_header(FILE* f, ASE_FrameHeader* frame_header);
+ static void ase_file_write_frame_header(FILE* f, ASE_FrameHeader* frame_header);
+ 
+-static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer);
+-static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Layer* layer, frame_t frame);
++static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const LayerList& layers, const std::vector<int>& levels, bool uuid);
++static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const LayerList& layers, frame_t frame);
+ 
+ static void ase_file_read_padding(FILE* f, int bytes);
+ static void ase_file_write_padding(FILE* f, int bytes);
+@@ -121,20 +132,24 @@ static std::shared_ptr<Palette> ase_file_read_color2_chunk(FILE* f, const Palett
+ static std::shared_ptr<Palette> ase_file_read_palette_chunk(FILE* f, const Palette& prevPal, frame_t frame);
+ static void ase_file_write_color2_chunk(FILE* f, ASE_FrameHeader* frame_header, const Palette* pal);
+ static void ase_file_write_palette_chunk(FILE* f, ASE_FrameHeader* frame_header, const Palette* pal, int from, int to);
+-static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite, Layer** previous_layer, int* current_level);
+-static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer);
+-static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame, PixelFormat pixelFormat, FileOp* fop, ASE_Header* header, size_t chunk_end);
+-static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header, const Cel* cel, const LayerImage* layer, const Sprite* sprite);
++static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite);
++static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer, int level, bool uuid);
++static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, const LayerList& layers, frame_t frame, PixelFormat pixelFormat, FileOp* fop, ASE_Header* header, size_t chunk_end);
++static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header, const Cel* cel, const LayerImage* layer, int layer_index, const Sprite* sprite);
+ static Mask* ase_file_read_mask_chunk(FILE* f);
+ #if 0
+ static void ase_file_write_mask_chunk(FILE* f, ASE_FrameHeader* frame_header, Mask* mask);
+ #endif
+-static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags);
++static std::vector<FrameTag*> ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags);
+ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_header, const FrameTags* frameTags);
+-static void ase_file_read_user_data_chunk(FILE* f, UserData* userData);
++static void ase_file_read_user_data_chunk(FILE* f, UserData* userData, long chunk_end);
+ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_header, const UserData* userData);
+-static bool ase_has_groups(LayerFolder* layer);
+-static void ase_ungroup_all(LayerFolder* layer);
++static std::shared_ptr<Tileset> ase_file_read_tileset_chunk(FILE* f, Sprite* sprite, long chunk_end, FileOp* fop, ASE_Header* header, bool* shifted);
++static void ase_file_write_tileset_chunk(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Tileset* set);
++static void ase_file_read_slice_chunk(FILE* f, long chunk_end, Slice* slice);
++static void ase_file_write_slice_chunk(FILE* f, ASE_FrameHeader* frame_header, const Slice& slice);
++static void ase_groups_after_children(LayerFolder* root, const LayerList& layers);
++static void ase_file_order(const LayerList& flat, const std::vector<int>& levels, int from, int to, LayerList& out, std::vector<int>& outLevels);
+ 
+ class ChunkWriter {
+ public:
+@@ -210,9 +225,13 @@ bool AseFormat::onLoad(FileOp* fop)
+   sprite->setTransparentColor(header.transparent_index);
+ 
+   // Prepare variables for layer chunks
+-  Layer* last_layer = sprite->folder();
+-  WithUserData* last_object_with_user_data = nullptr;
+-  int current_level = -1;
++  Cel* last_cel = nullptr;
++  LayerList layers;             // in the order of the file
++  auto extra = std::make_shared<SpriteExtra>();
++  extra->header = header.extra;
++  std::map<int, bool> shifted;  // tilesets where I've added the empty tile
++  // Who receives the next user data chunk
++  std::function<void(const UserData&)> user_data_target = [&](const UserData& d) { extra->data = d; };
+ 
+   // Read frame by frame to end-of-file
+   for (frame_t frame(0); frame<sprite->totalFrames(); ++frame) {
+@@ -266,24 +285,63 @@ bool AseFormat::onLoad(FileOp* fop)
+           }
+ 
+           case ASE_FILE_CHUNK_LAYER: {
+-            last_object_with_user_data =
+-              ase_file_read_layer_chunk(f, &header, sprite.get(),
+-                                        &last_layer,
+-                                        &current_level);
++            Layer* layer = ase_file_read_layer_chunk(f, &header, sprite.get());
++            layers.push_back(layer);
++            user_data_target = [layer](const UserData& d) { layer->setUserData(d); };
+             break;
+           }
+ 
+           case ASE_FILE_CHUNK_CEL: {
+-            Cel* cel =
+-              ase_file_read_cel_chunk(f, sprite.get(), frame,
++            sprite->setExtra(extra);
++            last_cel =
++              ase_file_read_cel_chunk(f, sprite.get(), layers, frame,
+                                       sprite->pixelFormat(), fop, &header,
+                                       chunk_pos+chunk_size);
+-            if (cel) {
+-              last_object_with_user_data = cel->data();
++            CelData* data = last_cel ? last_cel->data(): nullptr;
++            user_data_target = [data](const UserData& d) { if (data) data->setUserData(d); };
++            break;
++          }
++
++          case ASE_FILE_CHUNK_CEL_EXTRA: {
++            std::vector<uint32_t> b(5);
++            for (auto& v : b) v = fgetl(f);
++            if (last_cel && (b[0] & 1)) {
++              b.erase(b.begin());
++              last_cel->data()->setPrecise(b);
+             }
+             break;
+           }
+ 
++          case ASE_FILE_CHUNK_TILESET: {
++            bool sh = false;
++            auto set = ase_file_read_tileset_chunk(f, sprite.get(), chunk_pos+chunk_size, fop, &header, &sh);
++            if (set) {
++              shifted[set->id] = sh;
++              extra->sets.push_back(set);
++              // First the data of the tileset, then the data of each tile
++              int n = -1, first = (sh ? 1: 0);
++              user_data_target = [set, n, first](const UserData& d) mutable {
++                if (n < 0) set->data = d;
++                else if (n+first < int(set->tiles.size())) {
++                  set->tileData.resize(set->tiles.size());
++                  set->tileData[n+first] = d;
++                }
++                ++n;
++              };
++            }
++            break;
++          }
++
++          case ASE_FILE_CHUNK_SLICE: {
++            Slice slice;
++            slice.id = int(extra->slices.size()) + 1;
++            ase_file_read_slice_chunk(f, chunk_pos+chunk_size, &slice);
++            extra->slices.push_back(slice);
++            size_t i = extra->slices.size()-1;
++            user_data_target = [extra, i](const UserData& d) { extra->slices[i].data = d; };
++            break;
++          }
++
+           case ASE_FILE_CHUNK_MASK: {
+             Mask* mask = ase_file_read_mask_chunk(f);
+             if (mask)
+@@ -298,22 +356,34 @@ bool AseFormat::onLoad(FileOp* fop)
+             break;
+ 
+           case ASE_FILE_CHUNK_TAGS:
+-            ase_file_read_frame_tags_chunk(f, &sprite->frameTags());
++          {
++            std::vector<FrameTag*> tags = ase_file_read_frame_tags_chunk(f, &sprite->frameTags());
++            size_t i = 0;
++            user_data_target = [tags, i](const UserData& d) mutable {
++              if (i < tags.size()) {
++                tags[i]->setUserData(d);
++                if (doc::rgba_geta(d.color())) tags[i]->setColor(d.color());
++              }
++              ++i;
++            };
+             break;
++          }
+ 
+           case ASE_FILE_CHUNK_USER_DATA: {
+             UserData userData;
+-            ase_file_read_user_data_chunk(f, &userData);
+-            if (last_object_with_user_data)
+-              last_object_with_user_data->setUserData(userData);
++            ase_file_read_user_data_chunk(f, &userData, chunk_pos+chunk_size);
++            user_data_target(userData);
+             break;
+           }
+ 
+-          case ASE_FILE_CHUNK_COLOR_PROFILE: {
+-            (void) fgetw(f); //  type
+-            (void) fgetw(f); //  flags
+-            (void) fgetl(f); //  gamma
+-            ase_file_read_padding(f, 8);
++          // Kept as they came, to be written again
++          case ASE_FILE_CHUNK_COLOR_PROFILE:
++          case ASE_FILE_CHUNK_EXTERNAL_FILE: {
++            if (chunk_size > 6 && chunk_size < 64*1024*1024) {
++              std::string b(chunk_size-6, 0);
++              b.resize(fread(&b[0], 1, b.size(), f));
++              extra->raw.push_back(std::make_pair(chunk_type, b));
++            }
+             break;
+           }
+ 
+@@ -338,6 +408,9 @@ bool AseFormat::onLoad(FileOp* fop)
+       break;
+   }
+ 
++  ase_groups_after_children(sprite->folder(), layers);
++  sprite->setExtra(extra);
++
+   fop->createDocument(sprite.get());
+   // cppcheck-suppress ignoredReturnValue ; releasing ownership is the
+   // point, sprite is now owned by the Document created above.
+@@ -354,24 +427,6 @@ bool AseFormat::onLoad(FileOp* fop)
+ 
+ bool AseFormat::onPostLoad(FileOp* fop)
+ {
+-  LayerFolder* folder = fop->document()->sprite()->folder();
+-
+-  // Flatten any group layers into top-level layers so the rest of the app
+-  // (which assumes a flat layer list, e.g. the timeline) keeps working.
+-  if (ase_has_groups(folder)) {
+-    if (fop->context() &&
+-        fop->context()->isUIAvailable() &&
+-        ui::Alert::show("Warning"
+-                        "<<The file \"%s\" contains layer groups, which %s does not support."
+-                        "<<Open it anyway? Layers inside groups will become top-level layers"
+-                        "<<named \"Group-Layer\", and the groups will be lost if you save the file."
+-                        "||&Open||&Cancel",
+-                        base::get_file_name(fop->filename()).c_str(),
+-                        PACKAGE) != 1) {
+-      return false;
+-    }
+-    ase_ungroup_all(folder);
+-  }
+   return true;
+ }
+ 
+@@ -381,9 +436,24 @@ bool AseFormat::onSave(FileOp* fop)
+   FileHandle handle(open_file_with_exception(fop->filename(), "wb"));
+   FILE* f = handle.get();
+ 
++  // Layers in the order of the file (a group before its children)
++  LayerList layers;
++  std::vector<int> levels;
++  {
++    const LayerList& flat = sprite->folder()->getLayersList();
++    std::vector<int> v = layer_levels(flat);
++    ase_file_order(flat, v, 0, int(flat.size()), layers, levels);
++  }
++  bool uuid = false;
++  for (const Layer* layer : layers)
++    if (layer->uuid().size() == 16) uuid = true;
++
+   // Write the header
+   ASE_Header header;
+   ase_file_prepare_header(f, &header, sprite);
++  for (const Layer* layer : layers)
++    if (layer->isGroup()) header.flags |= ASE_FILE_FLAG_COMPOSITE_GROUPS;
++  if (uuid) header.flags |= ASE_FILE_FLAG_LAYER_WITH_UUID;
+   ase_file_write_header(f, &header);
+ 
+   bool require_new_palette_chunk = false;
+@@ -403,6 +473,13 @@ bool AseFormat::onSave(FileOp* fop)
+     // Frame duration
+     frame_header.duration = sprite->frameDuration(frame);
+ 
++    if (frame == 0) {
++      for (const auto& raw : sprite->extra()->raw) {
++        ChunkWriter chunk(f, &frame_header, raw.first);
++        fwrite(raw.second.data(), 1, raw.second.size(), f);
++      }
++    }
++
+     // is the first frame or did the palette change?
+     auto pal = sprite->palette(frame);
+     int palFrom = 0, palTo = pal->size()-1;
+@@ -420,20 +497,45 @@ bool AseFormat::onSave(FileOp* fop)
+ 
+     // Write extra chunks in the first frame
+     if (frame == 0) {
+-      LayerIterator it = sprite->folder()->getLayerBegin();
+-      LayerIterator end = sprite->folder()->getLayerEnd();
+-
+-      // Write layer chunks
+-      for (; it != end; ++it)
+-        ase_file_write_layers(f, &frame_header, *it);
++      if (!sprite->extra()->data.isEmpty())
++        ase_file_write_user_data_chunk(f, &frame_header, &sprite->extra()->data);
+ 
+       // Writer frame tags
+-      if (sprite->frameTags().size() > 0)
++      if (sprite->frameTags().size() > 0) {
+         ase_file_write_frame_tags_chunk(f, &frame_header, &sprite->frameTags());
++        for (const FrameTag* tag : sprite->frameTags()) {
++          UserData d = tag->userData();
++          d.setColor(tag->color());
++          ase_file_write_user_data_chunk(f, &frame_header, &d);
++        }
++      }
++
++      for (const auto& set : sprite->extra()->sets) {
++        ase_file_write_tileset_chunk(f, &frame_header, sprite, set.get());
++        bool any = false;
++        for (const auto& d : set->tileData) if (!d.isEmpty()) any = true;
++        if (any || !set->data.isEmpty())
++          ase_file_write_user_data_chunk(f, &frame_header, &set->data);
++        if (any)
++          for (size_t i=0; i<set->tiles.size(); ++i) {
++            UserData d;
++            if (i < set->tileData.size()) d = set->tileData[i];
++            ase_file_write_user_data_chunk(f, &frame_header, &d);
++          }
++      }
++
++      // Write layer chunks
++      ase_file_write_layers(f, &frame_header, layers, levels, uuid);
++
++      for (const auto& slice : sprite->extra()->slices) {
++        ase_file_write_slice_chunk(f, &frame_header, slice);
++        if (!slice.data.isEmpty())
++          ase_file_write_user_data_chunk(f, &frame_header, &slice.data);
++      }
+     }
+ 
+     // Write cel chunks
+-    ase_file_write_cels(f, &frame_header, sprite, sprite->folder(), frame);
++    ase_file_write_cels(f, &frame_header, sprite, layers, frame);
+ 
+     // Write the frame header
+     ase_file_write_frame_header(f, &frame_header);
+@@ -482,6 +584,8 @@ static bool ase_file_read_header(FILE* f, ASE_Header* header)
+   header->ncolors    = fgetw(f);
+   if (header->ncolors == 0)     // 0 means 256 (old .ase files)
+     header->ncolors = 256;
++  header->extra.resize(10);
++  if (fread(&header->extra[0], 1, 10, f) != 10) header->extra.clear();
+ 
+   fseek(f, header->pos+128, SEEK_SET);
+   return true;
+@@ -508,6 +612,7 @@ static void ase_file_prepare_header(FILE* f, ASE_Header* header, const Sprite* s
+   header->ignore[1] = 0;
+   header->ignore[2] = 0;
+   header->ncolors = sprite->palette(frame_t(0))->size();
++  header->extra = sprite->extra()->header;
+ }
+ 
+ static void ase_file_write_header(FILE* f, ASE_Header* header)
+@@ -529,6 +634,7 @@ static void ase_file_write_header(FILE* f, ASE_Header* header)
+   fputc(header->ignore[1], f);
+   fputc(header->ignore[2], f);
+   fputw(header->ncolors, f);
++  fwrite(header->extra.data(), 1, header->extra.size(), f);
+ 
+   fseek(f, header->pos+128, SEEK_SET);
+ }
+@@ -582,44 +688,33 @@ static void ase_file_write_frame_header(FILE* f, ASE_FrameHeader* frame_header)
+   fseek(f, end, SEEK_SET);
+ }
+ 
+-static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer)
++static void ase_file_write_layers(FILE* f, ASE_FrameHeader* frame_header, const LayerList& layers, const std::vector<int>& levels, bool uuid)
+ {
+-  ase_file_write_layer_chunk(f, frame_header, layer);
+-  if (!layer->userData().isEmpty())
+-    ase_file_write_user_data_chunk(f, frame_header, &layer->userData());
+-
+-  if (layer->isFolder()) {
+-    auto it = static_cast<const LayerFolder*>(layer)->getLayerBegin(),
+-         end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
+-
+-    for (; it != end; ++it)
+-      ase_file_write_layers(f, frame_header, *it);
++  for (size_t i=0; i<layers.size(); ++i) {
++    ase_file_write_layer_chunk(f, frame_header, layers[i], levels[i], uuid);
++    if (!layers[i]->userData().isEmpty())
++      ase_file_write_user_data_chunk(f, frame_header, &layers[i]->userData());
+   }
+ }
+ 
+-static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Layer* layer, frame_t frame)
++static void ase_file_write_cels(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const LayerList& layers, frame_t frame)
+ {
+-  if (layer->isImage()) {
+-    if (auto cel = layer->cel(frame)) {
+-/*       fop->setError("New cel in frame %d, in layer %d\n", */
+-/*                   frame, sprite_layer2index(sprite, layer)); */
+-
+-      ase_file_write_cel_chunk(f, frame_header, cel.get(), static_cast<const LayerImage*>(layer), sprite);
+-
+-      if (!cel->link() &&
+-          !cel->data()->userData().isEmpty()) {
+-        ase_file_write_user_data_chunk(f, frame_header,
+-                                       &cel->data()->userData());
+-      }
++  for (size_t i=0; i<layers.size(); ++i) {
++    auto cel = layers[i]->cel(frame);
++    if (!cel) continue;
++
++    ase_file_write_cel_chunk(f, frame_header, cel.get(), static_cast<const LayerImage*>(layers[i]), int(i), sprite);
++
++    if (cel->link()) continue;
++    const auto& b = cel->data()->precise();
++    if (b.size() == 4) {
++      ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_CEL_EXTRA);
++      fputl(1, f);
++      for (uint32_t v : b) fputl(v, f);
++      ase_file_write_padding(f, 16);
+     }
+-  }
+-
+-  if (layer->isFolder()) {
+-    auto it = static_cast<const LayerFolder*>(layer)->getLayerBegin(),
+-         end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
+-
+-    for (; it != end; ++it)
+-      ase_file_write_cels(f, frame_header, sprite, *it, frame);
++    if (!cel->data()->userData().isEmpty())
++      ase_file_write_user_data_chunk(f, frame_header, &cel->data()->userData());
+   }
+ }
+ 
+@@ -815,110 +910,114 @@ static void ase_file_write_palette_chunk(FILE* f, ASE_FrameHeader* frame_header,
+   }
+ }
+ 
+-static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite, Layer** previous_layer, int* current_level)
++static Layer* ase_file_read_layer_chunk(FILE* f, ASE_Header* header, Sprite* sprite)
+ {
+-  std::string name;
+-  Layer* layer = NULL;
+-  /* read chunk data */
+-  int flags;
+-  int layer_type;
+-  int child_level;
+-
+-  flags = fgetw(f);
+-  layer_type = fgetw(f);
+-  child_level = fgetw(f);
++  int flags = fgetw(f);
++  int layer_type = fgetw(f);
++  int child_level = fgetw(f);
+   fgetw(f);                     // default width
+   fgetw(f);                     // default height
+   int blendmode = fgetw(f);     // blend mode
+   int opacity = fgetc(f);       // opacity
+ 
+   ase_file_read_padding(f, 3);
+-  name = ase_file_read_string(f);
+-
+-  // Image layer
+-  if (layer_type == 0) {
+-    layer = new LayerImage(sprite);
++  std::string name = ase_file_read_string(f);
+ 
+-    // Only transparent layers can have blend mode and opacity
+-    if (!(flags & ASE_LAYER_FLAG_BACKGROUND)) {
+-      static_cast<LayerImage*>(layer)->setBlendMode((BlendMode)blendmode);
+-      if (header->flags & ASE_FILE_FLAG_LAYER_WITH_OPACITY)
+-        static_cast<LayerImage*>(layer)->setOpacity(opacity);
+-    }
++  LayerImage* layer = new LayerImage(sprite);
++  layer->setKind(layer_type == 1 ? LayerKind::Group:
++                 layer_type == 2 ? LayerKind::Tilemap: LayerKind::Image);
++  if (layer_type == 2)
++    layer->setTileset(fgetl(f));
++  if (header->flags & ASE_FILE_FLAG_LAYER_WITH_UUID) {
++    std::string id(16, 0);
++    if (fread(&id[0], 1, 16, f) == 16)
++      layer->setUuid(id);
+   }
+-  // Layer set
+-  else if (layer_type == 1) {
+-    layer = new LayerFolder(sprite);
+-  }
+-
+-  if (layer) {
+-    // flags
+-    layer->setFlags(static_cast<LayerFlags>(flags));
+-
+-    // name
+-    layer->setName(name.c_str());
+-
+-    // Child level
+-    LayerFolder* parent = NULL;
+-    if (child_level == *current_level)
+-      parent = (*previous_layer)->parent();
+-    else if (child_level > *current_level && (*previous_layer)->isFolder())
+-      parent = static_cast<LayerFolder*>(*previous_layer);
+-    else if (child_level < *current_level) {
+-      // Ascend as many levels as the child_level dropped (a drop can
+-      // skip several nested groups at once, not just one level).
+-      parent = (*previous_layer)->parent();
+-      for (int lvl = *current_level; lvl > child_level && parent; --lvl)
+-        parent = parent->parent();
+-    }
+-
+-    if (!parent) {
+-      // Corrupt/unexpected child level sequence: fall back to the root
+-      // folder instead of crashing on a NULL/invalid parent.
+-      parent = sprite->folder();
+-    }
+-
+-    parent->addLayer(layer);
+ 
+-    *previous_layer = layer;
+-    *current_level = child_level;
++  // Only transparent layers can have blend mode and opacity
++  if (!(flags & ASE_LAYER_FLAG_BACKGROUND) &&
++      (layer_type != 1 || (header->flags & ASE_FILE_FLAG_COMPOSITE_GROUPS))) {
++    if (blendmode >= 0 && blendmode <= int(BlendMode::DIVIDE))
++      layer->setBlendMode((BlendMode)blendmode);
++    if (header->flags & ASE_FILE_FLAG_LAYER_WITH_OPACITY)
++      layer->setOpacity(opacity);
+   }
+ 
++  layer->setFlags(static_cast<LayerFlags>(flags));
++  layer->setName(name);
++  layer->setLevel(child_level > 255 ? 0: child_level);
++  sprite->folder()->addLayer(layer);
+   return layer;
+ }
+ 
+-static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer)
++static void ase_file_write_layer_chunk(FILE* f, ASE_FrameHeader* frame_header, const Layer* layer, int level, bool uuid)
+ {
+   ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_LAYER);
++  const LayerImage* image = static_cast<const LayerImage*>(layer);
+ 
+-  // Flags
+   fputw(static_cast<int>(layer->flags()), f);
+-
+-  // Layer type
+-  fputw(layer->isImage() ? 0: (layer->isFolder() ? 1: -1), f);
+-
+-  // Layer child level
+-  LayerFolder* parent = layer->parent();
+-  int child_level = -1;
+-  while (parent != NULL) {
+-    child_level++;
+-    parent = parent->parent();
+-  }
+-  fputw(child_level, f);
++  fputw(static_cast<int>(layer->kind()), f);
++  fputw(level, f);
+ 
+   // Default width & height, and blend mode
+   fputw(0, f);
+   fputw(0, f);
+-  fputw(layer->isImage() ? (int)static_cast<const LayerImage*>(layer)->blendMode(): 0, f);
+-  fputc(layer->isImage() ? (int)static_cast<const LayerImage*>(layer)->opacity(): 0, f);
+-
+-  // padding
++  fputw((int)image->blendMode(), f);
++  fputc(image->opacity(), f);
+   ase_file_write_padding(f, 3);
+-
+-  /* layer name */
+   ase_file_write_string(f, layer->name());
+ 
+-  /* fop->setError("Layer name \"%s\" child level: %d\n", layer->name, child_level); */
++  if (layer->isTilemap())
++    fputl(layer->tileset(), f);
++
++  if (uuid) {
++    std::string id = layer->uuid();
++    if (id.size() != 16) {      // a new layer in a file that uses them
++      id.assign(16, 0);
++      for (char& c : id) c = char(rand() >> 7);
++    }
++    fwrite(id.data(), 1, 16, f);
++  }
++}
++
++// The file says the group before its children, and here it goes after.
++static void ase_groups_after_children(LayerFolder* root, const LayerList& layers)
++{
++  LayerList out;
++  std::vector<std::pair<int, Layer*>> open;
++  auto close = [&](int level) {
++    while (!open.empty() && open.back().first >= level) {
++      out.push_back(open.back().second);
++      open.pop_back();
++    }
++  };
++  for (Layer* layer : layers) {
++    int level = std::min(layer->rawLevel(), open.empty() ? 0: open.back().first+1);
++    close(level);
++    layer->setLevel(level);
++    if (layer->isGroup())
++      open.push_back(std::make_pair(level, layer));
++    else
++      out.push_back(layer);
++  }
++  close(0);
++  for (Layer* layer : out) root->removeLayer(layer);
++  for (Layer* layer : out) root->addLayer(layer);
++}
++
++static void ase_file_order(const LayerList& flat, const std::vector<int>& levels, int from, int to, LayerList& out, std::vector<int>& outLevels)
++{
++  for (int i=from; i<to; ++i) {
++    int level = levels[from], j = i;
++    for (int k=i; k<to; ++k) level = std::min(level, levels[k]);
++    while (j < to && levels[j] > level) ++j;
++    if (j >= to) j = to-1;
++    out.push_back(flat[j]);
++    outLevels.push_back(levels[j]);
++    if (j > i)
++      ase_file_order(flat, levels, i, j, out, outLevels);
++    i = j;
++  }
+ }
+ 
+ //////////////////////////////////////////////////////////////////////
+@@ -1200,27 +1299,63 @@ static void write_compressed_image(FILE* f, const Image* image)
+ // Cel Chunk
+ //////////////////////////////////////////////////////////////////////
+ 
+-static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
++static std::string ase_inflate(const std::string& in, size_t size)
++{
++  std::string out(size, 0);
++  z_stream z;
++  memset(&z, 0, sizeof(z));
++  if (inflateInit(&z) != Z_OK)
++    throw base::Exception("ZLib error in inflateInit().");
++  z.next_in = (Bytef*)in.data();
++  z.avail_in = in.size();
++  z.next_out = (Bytef*)&out[0];
++  z.avail_out = out.size();
++  inflate(&z, Z_FINISH);
++  inflateEnd(&z);
++  return out;
++}
++
++static std::string ase_deflate(const std::string& in)
++{
++  uLongf n = compressBound(in.size());
++  std::string out(n, 0);
++  if (compress((Bytef*)&out[0], &n, (const Bytef*)in.data(), in.size()) != Z_OK)
++    throw base::Exception("ZLib error in compress().");
++  out.resize(n);
++  return out;
++}
++
++static std::string ase_read_rest(FILE* f, long chunk_end)
++{
++  long n = chunk_end - ftell(f);
++  if (n <= 0 || n > 512*1024*1024) return "";
++  std::string b(n, 0);
++  b.resize(fread(&b[0], 1, n, f));
++  return b;
++}
++
++static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, const LayerList& layers, frame_t frame,
+                                     PixelFormat pixelFormat,
+                                     FileOp* fop, ASE_Header* header, size_t chunk_end)
+ {
+   /* read chunk data */
+-  LayerIndex layer_index = LayerIndex(fgetw(f));
++  int layer_index = fgetw(f);
+   int x = ((short)fgetw(f));
+   int y = ((short)fgetw(f));
+   int opacity = fgetc(f);
+   int cel_type = fgetw(f);
++  int z = ((short)fgetw(f));
+   Layer* layer;
+ 
+-  ase_file_read_padding(f, 7);
++  ase_file_read_padding(f, 5);
+ 
+-  layer = sprite->indexToLayer(layer_index);
++  layer = (layer_index >= 0 && layer_index < int(layers.size()) ? layers[layer_index]: nullptr);
+   if (!layer) {
+     fop->setError("Frame %d didn't found layer with index %d\n",
+                   (int)frame, (int)layer_index);
+     return NULL;
+   }
+-  if (!layer->isImage()) {
++  if (layer->isGroup() || layer->cel(frame)) {
+     fop->setError("Invalid .ase file (frame %d in layer %d which does not contain images\n",
+                   (int)frame, (int)layer_index);
+     return NULL;
+@@ -1269,7 +1404,7 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
+         // There were a beta version that allow to the user specify
+         // different X, Y, or opacity per link, in that case we must
+         // create a copy.
+-        if (link->x() == x && link->y() == y && link->opacity() == opacity) {
++        if (link->x() == x && link->y() == y && link->opacity() == opacity && link->data()->zIndex() == z) {
+           cel = Cel::createLink(link);
+           cel->setFrame(frame);
+         }
+@@ -1324,8 +1459,50 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
+       break;
+     }
+ 
++    case ASE_FILE_COMPRESSED_TILEMAP: {
++      int w = fgetw(f);
++      int h = fgetw(f);
++      int bits = fgetw(f);
++      uint32_t mid = fgetl(f), mx = fgetl(f), my = fgetl(f), md = fgetl(f);
++      ase_file_read_padding(f, 10);
++      TilesetRef set = sprite->extra()->set(layer->tileset());
++      if (!set || w <= 0 || h <= 0 || (bits != 32 && bits != 16 && bits != 8) ||
++          w*set->tw > int(kMaxFileImageDimension) || h*set->th > int(kMaxFileImageDimension)) {
++        fop->setError("Invalid tilemap in frame %d\n", (int)frame);
++        break;
++      }
++      int bytes = bits/8;
++      std::string b = ase_inflate(ase_read_rest(f, chunk_end), size_t(w)*h*bytes);
++      auto grid = std::make_shared<TileGrid>();
++      grid->w = w;
++      grid->h = h;
++      grid->pos = gfx::Point(x, y);
++      grid->t.resize(size_t(w)*h);
++      // Tile 0 wasn't the empty one in old files
++      bool old = !(set->flags & 4);
++      for (size_t i=0; i<grid->t.size(); ++i) {
++        uint32_t v = 0;
++        for (int k=0; k<bytes; ++k) v |= uint32_t(uint8_t(b[i*bytes+k])) << (8*k);
++        uint32_t id = v & mid;
++        if (old) id = (v == (bits == 32 ? 0xffffffffu: (1u << bits)-1) ? 0: id+1);
++        if (id >= set->tiles.size()) id = 0;
++        grid->t[i] = id | (id && (v & mx) ? kTileFlipX: 0) | (id && (v & my) ? kTileFlipY: 0) | (id && (v & md) ? kTileFlipD: 0);
++      }
++      ImageRef image = render_tile_grid(*grid, *set, pixelFormat, sprite->transparentColor());
++      grid->image = image->id();
++      grid->version = image->version();
++      cel = std::make_shared<Cel>(frame, image);
++      cel->setPosition(x, y);
++      cel->setOpacity(opacity);
++      cel->data()->setGrid(grid);
++      break;
++    }
++
+   }
+ 
++  if (cel)
++    cel->data()->setZIndex(z);
++
+   if (cel)
+     static_cast<LayerImage*>(layer)->addCel(cel);
+ 
+@@ -1333,20 +1510,23 @@ static Cel* ase_file_read_cel_chunk(FILE* f, Sprite* sprite, frame_t frame,
+ }
+ 
+ static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
+-                                     const Cel* cel, const LayerImage* layer, const Sprite* sprite)
++                                     const Cel* cel, const LayerImage* layer, int layer_index, const Sprite* sprite)
+ {
+   ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_CEL);
+ 
+-  int layer_index = sprite->layerToIndex(layer);
+   auto link = cel->link();
+-  int cel_type = (link ? ASE_FILE_LINK_CEL: ASE_FILE_COMPRESSED_CEL);
++  TilesetRef set = (layer->isTilemap() ? sprite->extra()->set(layer->tileset()): nullptr);
++  TileGridRef grid = cel->data()->grid();
++  int cel_type = (link ? ASE_FILE_LINK_CEL:
++                  set && grid ? ASE_FILE_COMPRESSED_TILEMAP: ASE_FILE_COMPRESSED_CEL);
+ 
+   fputw(layer_index, f);
+   fputw(cel->x(), f);
+   fputw(cel->y(), f);
+   fputc(cel->opacity(), f);
+   fputw(cel_type, f);
+-  ase_file_write_padding(f, 7);
++  fputw(cel->data()->zIndex(), f);
++  ase_file_write_padding(f, 5);
+ 
+   switch (cel_type) {
+ 
+@@ -1387,6 +1567,27 @@ static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
+       fputw(link->frame(), f);
+       break;
+ 
++    case ASE_FILE_COMPRESSED_TILEMAP: {
++      bool old = !(set->flags & 4);
++      fputw(grid->w, f);
++      fputw(grid->h, f);
++      fputw(32, f);
++      fputl(kTileId, f);
++      fputl(kTileFlipX, f);
++      fputl(kTileFlipY, f);
++      fputl(kTileFlipD, f);
++      ase_file_write_padding(f, 10);
++      std::string b;
++      b.reserve(grid->t.size()*4);
++      for (uint32_t v : grid->t) {
++        if (old) v = (v & kTileId ? v-1: 0xffffffffu);
++        for (int k=0; k<4; ++k) b += char(v >> (8*k));
++      }
++      b = ase_deflate(b);
++      fwrite(b.data(), 1, b.size(), f);
++      break;
++    }
++
+     case ASE_FILE_COMPRESSED_CEL: {
+       const Image* image = cel->image();
+ 
+@@ -1421,6 +1622,129 @@ static void ase_file_write_cel_chunk(FILE* f, ASE_FrameHeader* frame_header,
+   }
+ }
+ 
++static std::shared_ptr<Tileset> ase_file_read_tileset_chunk(FILE* f, Sprite* sprite, long chunk_end, FileOp* fop, ASE_Header* header, bool* shifted)
++{
++  auto set = std::make_shared<Tileset>();
++  set->id = fgetl(f);
++  set->flags = fgetl(f);
++  int n = fgetl(f);
++  set->tw = fgetw(f);
++  set->th = fgetw(f);
++  set->base = ((short)fgetw(f));
++  ase_file_read_padding(f, 14);
++  set->name = ase_file_read_string(f);
++  if (set->tw < 1 || set->th < 1 || set->tw > 4096 || set->th > 4096 || n < 0 || n > 0xfffff ||
++      double(set->tw)*set->th*n > 1 << 28) {
++    fop->setError("Invalid tileset\n");
++    return nullptr;
++  }
++  if (set->flags & 1) {
++    set->extFile = fgetl(f);
++    set->extId = fgetl(f);
++  }
++  PixelFormat format = sprite->pixelFormat();
++  int bpp = (format == IMAGE_RGB ? 4: format == IMAGE_GRAYSCALE ? 2: 1);
++  std::string b;
++  if (set->flags & 2) {
++    fgetl(f);                   // length of the data
++    b = ase_inflate(ase_read_rest(f, chunk_end), size_t(set->tw)*set->th*n*bpp);
++  }
++  else
++    b.assign(size_t(set->tw)*set->th*n*bpp, 0);
++
++  *shifted = !(set->flags & 4);
++  if (*shifted || !n)
++    set->tiles.push_back(empty_tile(*set, format, sprite->transparentColor()));
++  size_t o = 0;
++  auto next = [&]() -> int { return uint8_t(b[o++]); };
++  for (int i=0; i<n; ++i) {
++    ImageRef image(Image::create(format, set->tw, set->th));
++    image->setMaskColor(sprite->transparentColor());
++    for (int y=0; y<set->th; ++y)
++      for (int x=0; x<set->tw; ++x) {
++        color_t c;
++        if (bpp == 4) { int r = next(), g = next(), bl = next(), a = next(); c = rgba(r, g, bl, a); }
++        else if (bpp == 2) { int v = next(), a = next(); c = graya(v, a); }
++        else c = next();
++        put_pixel(image.get(), x, y, c);
++      }
++    set->tiles.push_back(image);
++  }
++  return set;
++}
++
++static void ase_file_write_tileset_chunk(FILE* f, ASE_FrameHeader* frame_header, const Sprite* sprite, const Tileset* set)
++{
++  ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_TILESET);
++  size_t first = (set->flags & 4 ? 0: 1);
++  fputl(set->id, f);
++  fputl(set->flags | 2, f);
++  fputl(set->tiles.size()-first, f);
++  fputw(set->tw, f);
++  fputw(set->th, f);
++  fputw(set->base, f);
++  ase_file_write_padding(f, 14);
++  ase_file_write_string(f, set->name);
++  if (set->flags & 1) {
++    fputl(set->extFile, f);
++    fputl(set->extId, f);
++  }
++  std::string b;
++  for (size_t i=first; i<set->tiles.size(); ++i) {
++    const Image* image = set->tiles[i].get();
++    for (int y=0; y<set->th; ++y)
++      for (int x=0; x<set->tw; ++x) {
++        color_t c = get_pixel(image, x, y);
++        if (sprite->pixelFormat() == IMAGE_RGB) {
++          b += char(rgba_getr(c));
++          b += char(rgba_getg(c));
++          b += char(rgba_getb(c));
++          b += char(rgba_geta(c));
++        }
++        else if (sprite->pixelFormat() == IMAGE_GRAYSCALE) {
++          b += char(graya_getv(c));
++          b += char(graya_geta(c));
++        }
++        else
++          b += char(c);
++      }
++  }
++  b = ase_deflate(b);
++  fputl(b.size(), f);
++  fwrite(b.data(), 1, b.size(), f);
++}
++
++static void ase_file_read_slice_chunk(FILE* f, long chunk_end, Slice* slice)
++{
++  uint32_t n = fgetl(f);
++  slice->flags = fgetl(f);
++  fgetl(f);
++  slice->name = ase_file_read_string(f);
++  for (uint32_t i=0; i<n && ftell(f) < chunk_end; ++i) {
++    SliceKey k;
++    k.frame = fgetl(f);
++    k.x = fgetl(f); k.y = fgetl(f); k.w = fgetl(f); k.h = fgetl(f);
++    if (slice->flags & 1) { k.cx = fgetl(f); k.cy = fgetl(f); k.cw = fgetl(f); k.ch = fgetl(f); }
++    if (slice->flags & 2) { k.px = fgetl(f); k.py = fgetl(f); }
++    slice->keys.push_back(k);
++  }
++}
++
++static void ase_file_write_slice_chunk(FILE* f, ASE_FrameHeader* frame_header, const Slice& slice)
++{
++  ChunkWriter chunk(f, frame_header, ASE_FILE_CHUNK_SLICE);
++  fputl(slice.keys.size(), f);
++  fputl(slice.flags, f);
++  fputl(0, f);
++  ase_file_write_string(f, slice.name);
++  for (const auto& k : slice.keys) {
++    fputl(k.frame, f);
++    fputl(k.x, f); fputl(k.y, f); fputl(k.w, f); fputl(k.h, f);
++    if (slice.flags & 1) { fputl(k.cx, f); fputl(k.cy, f); fputl(k.cw, f); fputl(k.ch, f); }
++    if (slice.flags & 2) { fputl(k.px, f); fputl(k.py, f); }
++  }
++}
++
+ static Mask* ase_file_read_mask_chunk(FILE* f)
+ {
+   int c, u, v, byte;
+@@ -1481,8 +1805,9 @@ static void ase_file_write_mask_chunk(FILE* f, ASE_FrameHeader* frame_header, Ma
+ }
+ #endif
+ 
+-static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
++static std::vector<FrameTag*> ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
+ {
++  std::vector<FrameTag*> result;
+   size_t tags = fgetw(f);
+ 
+   fgetl(f);                     // 8 reserved bytes
+@@ -1494,12 +1819,13 @@ static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
+     int aniDir = fgetc(f);
+     if (aniDir != int(AniDir::FORWARD) &&
+         aniDir != int(AniDir::REVERSE) &&
+-        aniDir != int(AniDir::PING_PONG)) {
++        aniDir != int(AniDir::PING_PONG) &&
++        aniDir != int(AniDir::PING_PONG_REVERSE)) {
+       aniDir = int(AniDir::FORWARD);
+     }
+ 
+-    fgetl(f);                     // 8 reserved bytes
+-    fgetl(f);
++    int repeat = fgetw(f);
++    ase_file_read_padding(f, 6);
+ 
+     int r = fgetc(f);
+     int g = fgetc(f);
+@@ -1512,8 +1838,11 @@ static void ase_file_read_frame_tags_chunk(FILE* f, FrameTags* frameTags)
+     tag->setColor(doc::rgba(r, g, b, 255));
+     tag->setName(name);
+     tag->setAniDir((AniDir)aniDir);
++    tag->setRepeat(repeat);
+     frameTags->add(tag);
++    result.push_back(tag);
+   }
++  return result;
+ }
+ 
+ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_header, const FrameTags* frameTags)
+@@ -1530,8 +1859,8 @@ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_head
+     fputw(tag->toFrame(), f);
+     fputc((int)tag->aniDir(), f);
+ 
+-    fputl(0, f);  // 8 reserved bytes
+-    fputl(0, f);
++    fputw(tag->repeat(), f);
++    ase_file_write_padding(f, 6);
+ 
+     fputc(doc::rgba_getr(tag->color()), f);
+     fputc(doc::rgba_getg(tag->color()), f);
+@@ -1542,7 +1871,7 @@ static void ase_file_write_frame_tags_chunk(FILE* f, ASE_FrameHeader* frame_head
+   }
+ }
+ 
+-static void ase_file_read_user_data_chunk(FILE* f, UserData* userData)
++static void ase_file_read_user_data_chunk(FILE* f, UserData* userData, long chunk_end)
+ {
+   size_t flags = fgetl(f);
+ 
+@@ -1558,6 +1887,9 @@ static void ase_file_read_user_data_chunk(FILE* f, UserData* userData)
+     int a = fgetc(f);
+     userData->setColor(doc::rgba(r, g, b, a));
+   }
++
++  if (flags & ASE_USER_DATA_FLAG_HAS_PROPERTIES)
++    userData->setProps(ase_read_rest(f, chunk_end));
+ }
+ 
+ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_header, const UserData* userData)
+@@ -1569,6 +1901,8 @@ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_heade
+     flags |= ASE_USER_DATA_FLAG_HAS_TEXT;
+   if (doc::rgba_geta(userData->color()))
+     flags |= ASE_USER_DATA_FLAG_HAS_COLOR;
++  if (!userData->props().empty())
++    flags |= ASE_USER_DATA_FLAG_HAS_PROPERTIES;
+   fputl(flags, f);
+ 
+   if (flags & ASE_USER_DATA_FLAG_HAS_TEXT)
+@@ -1580,74 +1914,9 @@ static void ase_file_write_user_data_chunk(FILE* f, ASE_FrameHeader* frame_heade
+     fputc(doc::rgba_getb(userData->color()), f);
+     fputc(doc::rgba_geta(userData->color()), f);
+   }
+-}
+-
+-static bool ase_has_groups(LayerFolder* folder)
+-{
+-  for (Layer* child : folder->getLayersList()) {
+-    if (child->isFolder())
+-      return true;
+-  }
+-  return false;
+-}
+-
+-// Recursively walks "folder" (in stack order) collecting every image
+-// layer (renamed to reflect the group chain it was found in) and every
+-// group folder found underneath it, both in depth-first order.
+-static void ase_collect_flattened_layers(LayerFolder* folder, LayerFolder* root,
+-                                          LayerList& outImageLayers, LayerList& outFolders)
+-{
+-  for (Layer* child : folder->getLayersList()) {
+-    if (child->isFolder()) {
+-      ase_collect_flattened_layers(static_cast<LayerFolder*>(child), root,
+-                                    outImageLayers, outFolders);
+-      outFolders.push_back(child);
+-    }
+-    else {
+-      if (folder != root) {
+-        // Create a new name adding all group layer names
+-        std::string name;
+-        for (Layer* layer=child; layer!=root; layer=layer->parent()) {
+-          if (!name.empty())
+-            name.insert(0, "-");
+-          name.insert(0, layer->name());
+-        }
+-        child->setName(name);
+-      }
+-      outImageLayers.push_back(child);
+-    }
+-  }
+-}
+-
+-// Moves every image layer nested inside a group directly under "root",
+-// preserving their original relative stacking order, and destroys the
+-// (now-empty) groups. Unlike a naive "reparent as we go" approach, this
+-// avoids moving layers to the top of the stack, which would silently
+-// reorder the visible composition of files with more than one group.
+-static void ase_ungroup_all(LayerFolder* root)
+-{
+-  LayerList imageLayers, folders;
+-  ase_collect_flattened_layers(root, root, imageLayers, folders);
+-
+-  // Detach every collected layer/folder from its current parent first,
+-  // so none of the folders we are about to delete still owns a layer
+-  // (or nested folder) we need to keep.
+-  for (Layer* layer : imageLayers)
+-    layer->parent()->removeLayer(layer);
+-  for (Layer* folder : folders)
+-    folder->parent()->removeLayer(folder);
+-
+-  for (Layer* folder : folders) {
+-    ASSERT(static_cast<LayerFolder*>(folder)->getLayersCount() == 0);
+-    delete folder;
+-  }
+-
+-  // Re-add the image layers to the root, in their original relative
+-  // stacking order.
+-  for (Layer* layer : imageLayers)
+-    root->addLayer(layer);
+ 
+-  ASSERT(!ase_has_groups(root));
++  if (flags & ASE_USER_DATA_FLAG_HAS_PROPERTIES)
++    fwrite(userData->props().data(), 1, userData->props().size(), f);
+ }
+ 
+ } // namespace app
 diff --git a/src/app/file/file.cpp b/src/app/file/file.cpp
 index 4b0a1c3..6cbd2ea 100644
 --- a/src/app/file/file.cpp
@@ -471,6 +1975,605 @@ index d362de5..a0c1672 100644
        std::size_t maxTasks;
        {
          std::lock_guard<std::recursive_mutex> guard(readyMutex);
+diff --git a/src/app/tiles.cpp b/src/app/tiles.cpp
+new file mode 100644
+index 0000000..f6531e0
+--- /dev/null
++++ b/src/app/tiles.cpp
+@@ -0,0 +1,512 @@
++// LibreSprite | Copyright (C) 2026 KrathK9722 (Korite)
++//
++// This program is free software; you can redistribute it and/or modify
++// it under the terms of the GNU General Public License version 2 as
++// published by the Free Software Foundation.
++
++#ifdef HAVE_CONFIG_H
++#include "config.h"
++#endif
++
++#include "app/tiles.h"
++
++#include "app/document.h"
++#include "doc/cel.h"
++#include "doc/document_event.h"
++#include "doc/image.h"
++#include "doc/layer.h"
++#include "doc/primitives.h"
++#include "doc/sprite.h"
++#include "render/quantization.h"
++
++#include <emscripten/emscripten.h>
++
++#include <algorithm>
++#include <map>
++#include <set>
++#include <unordered_map>
++
++namespace app {
++
++using namespace doc;
++
++TileMode tile_mode = TileMode::Auto;
++bool (*layer_hook)(const char* action, int a, int b) = nullptr;
++
++bool shell_window(const char* name, int id)
++{
++  return EM_ASM_INT({ return Module.pedeJanela ? Module.pedeJanela(UTF8ToString($0), $1): 0; }, name, id) != 0;
++}
++
++namespace {
++
++typedef std::vector<color_t> Px;
++
++inline color_t norm(color_t c, PixelFormat f)
++{
++  if (f == IMAGE_RGB) return rgba_geta(c) ? c: 0;
++  if (f == IMAGE_GRAYSCALE) return graya_geta(c) ? c: 0;
++  return c;
++}
++
++int mod(int a, int b) { a %= b; return a < 0 ? a+b: a; }
++int divf(int a, int b) { return (a - mod(a, b)) / b; }
++
++Px pixels(const Image* im, int x0, int y0, int w, int h, color_t empty)
++{
++  Px p(size_t(w)*h, empty);
++  PixelFormat f = im->pixelFormat();
++  for (int y=std::max(0, -y0); y<h && y0+y<im->height(); ++y)
++    for (int x=std::max(0, -x0); x<w && x0+x<im->width(); ++x)
++      p[size_t(y)*w+x] = norm(im->getPixel(x0+x, y0+y), f);
++  return p;
++}
++
++ImageRef image_of(const Px& p, int w, int h, PixelFormat f, color_t mask)
++{
++  ImageRef im(Image::create(f, w, h));
++  im->setMaskColor(mask);
++  for (int y=0; y<h; ++y)
++    for (int x=0; x<w; ++x)
++      im->putPixel(x, y, p[size_t(y)*w+x]);
++  return im;
++}
++
++// Pixels of the tile as they are seen with the given flips
++Px flipped(const Px& p, int w, int h, uint32_t fl)
++{
++  if (w != h) fl &= ~kTileFlipD;
++  if (!(fl & ~kTileId)) return p;
++  Px r(p.size());
++  for (int y=0; y<h; ++y)
++    for (int x=0; x<w; ++x) {
++      int u = (fl & kTileFlipX ? w-1-x: x), v = (fl & kTileFlipY ? h-1-y: y);
++      if (fl & kTileFlipD) std::swap(u, v);
++      r[size_t(y)*w+x] = p[size_t(v)*w+u];
++    }
++  return r;
++}
++
++// The contrary: pixels of the tile, given how they are seen
++Px unflipped(const Px& p, int w, int h, uint32_t fl)
++{
++  if (w != h) fl &= ~kTileFlipD;
++  if (!(fl & ~kTileId)) return p;
++  Px r(p.size());
++  for (int y=0; y<h; ++y)
++    for (int x=0; x<w; ++x) {
++      int u = (fl & kTileFlipX ? w-1-x: x), v = (fl & kTileFlipY ? h-1-y: y);
++      if (fl & kTileFlipD) std::swap(u, v);
++      r[size_t(v)*w+u] = p[size_t(y)*w+x];
++    }
++  return r;
++}
++
++size_t hash_of(const Px& p)
++{
++  uint64_t h = 1469598103934665603ull;
++  for (color_t c : p) { h ^= c; h *= 1099511628211ull; }
++  return size_t(h ^ (h >> 32));
++}
++
++struct Work {                   // one tileset being updated
++  std::shared_ptr<Tileset> set;
++  bool changed = false;
++  std::vector<Px> px;
++  std::unordered_multimap<size_t, int> byHash;
++  std::vector<int> uses;
++  std::set<int> updated;        // tiles whose pixels changed
++
++  void load(PixelFormat f, color_t mask) {
++    px.clear();
++    byHash.clear();
++    for (size_t i=0; i<set->tiles.size(); ++i) {
++      px.push_back(pixels(set->tiles[i].get(), 0, 0, set->tw, set->th, f == IMAGE_INDEXED ? mask: 0));
++      if (i) byHash.emplace(hash_of(px.back()), int(i));
++    }
++    uses.assign(px.size(), 0);
++  }
++  void put(int i, const Px& p, PixelFormat f, color_t mask) {
++    changed = true;
++    if (i == int(px.size())) {
++      px.push_back(p);
++      uses.push_back(0);
++      set->tiles.push_back(image_of(p, set->tw, set->th, f, mask));
++    }
++    else {
++      auto r = byHash.equal_range(hash_of(px[i]));
++      for (auto it=r.first; it!=r.second; ++it)
++        if (it->second == i) { byHash.erase(it); break; }
++      px[i] = p;
++      set->tiles[i] = image_of(p, set->tw, set->th, f, mask);
++      updated.insert(i);
++    }
++    byHash.emplace(hash_of(p), i);
++  }
++  uint32_t find(const Px& p) {
++    std::vector<uint32_t> flips(1, 0);
++    uint32_t a[3] = { set->flags & 8 ? kTileFlipX: 0, set->flags & 16 ? kTileFlipY: 0,
++                      (set->flags & 32) && set->tw == set->th ? kTileFlipD: 0 };
++    for (uint32_t f : a)
++      if (f)
++        for (size_t n=flips.size(), k=0; k<n; ++k) flips.push_back(flips[k] | f);
++    for (uint32_t f : flips) {
++      Px q = unflipped(p, set->tw, set->th, f);
++      auto r = byHash.equal_range(hash_of(q));
++      int best = 0;
++      for (auto it=r.first; it!=r.second; ++it)
++        if (px[it->second] == q && (!best || it->second < best)) best = it->second;
++      if (best) return uint32_t(best) | f;
++    }
++    return 0;
++  }
++};
++
++struct Item {
++  CelData* data;
++  int setId;
++  Layer* layer;
++  bool dirty = false;           // the pixels changed
++  std::shared_ptr<TileGrid> grid;
++  struct Cell { int i; uint32_t old; Px px; };
++  std::vector<Cell> cells;      // cells with other pixels
++};
++
++} // anonymous namespace
++
++ImageRef empty_tile(const Tileset& set, PixelFormat format, color_t mask)
++{
++  ImageRef im(Image::create(format, set.tw, set.th));
++  im->setMaskColor(mask);
++  clear_image(im.get(), format == IMAGE_INDEXED ? mask: 0);
++  return im;
++}
++
++ImageRef render_tile_grid(const TileGrid& g, const Tileset& set, PixelFormat format, color_t mask)
++{
++  ImageRef im(Image::create(format, g.w*set.tw, g.h*set.th));
++  im->setMaskColor(mask);
++  clear_image(im.get(), format == IMAGE_INDEXED ? mask: 0);
++  std::map<uint32_t, Px> seen;
++  for (int j=0; j<g.h; ++j)
++    for (int i=0; i<g.w; ++i) {
++      uint32_t t = g.at(i, j);
++      if (!(t & kTileId) || (t & kTileId) >= set.tiles.size()) continue;
++      auto it = seen.find(t);
++      if (it == seen.end())
++        it = seen.emplace(t, flipped(pixels(set.tiles[t & kTileId].get(), 0, 0, set.tw, set.th, 0), set.tw, set.th, t)).first;
++      const Px& p = it->second;
++      for (int y=0; y<set.th; ++y)
++        for (int x=0; x<set.tw; ++x)
++          im->putPixel(i*set.tw+x, j*set.th+y, p[size_t(y)*set.tw+x]);
++    }
++  return im;
++}
++
++//////////////////////////////////////////////////////////////////////
++// SpriteSwap
++
++void SpriteSwap::keep(CelData* d)
++{
++  for (const auto& c : cels) if (c.id == d->id()) return;
++  cels.push_back(Data { d->id(), d->imageRef(), d->position(), d->grid(), d->zIndex(), d->opacity() });
++}
++
++void SpriteSwap::keepLayers(Sprite* s)
++{
++  sprite = s->id();
++  layers.clear();
++  for (Layer* l : s->folder()->getLayersList())
++    layers.push_back(Lay { l->id(), int(l->kind()), l->rawLevel(), l->tileset(), int(l->flags()) });
++}
++
++void SpriteSwap::swap()
++{
++  for (auto& c : cels) {
++    CelData* d = get<CelData>(c.id);
++    if (!d) continue;
++    Data now { c.id, d->imageRef(), d->position(), d->grid(), d->zIndex(), d->opacity() };
++    d->setImage(c.image);
++    d->setPosition(c.pos);
++    d->setGrid(c.grid);
++    d->setZIndex(c.z);
++    d->setOpacity(c.opacity);
++    d->incrementVersion();
++    c = now;
++  }
++  Sprite* s = get<Sprite>(sprite);
++  if (s && extra) {
++    SpriteExtraRef now = s->extra();
++    s->setExtra(extra);
++    extra = now;
++  }
++  if (s && !layers.empty()) {
++    SpriteSwap now;
++    now.keepLayers(s);
++    Layer* after = nullptr;
++    for (const auto& c : layers) {
++      Layer* l = get<Layer>(c.id);
++      if (!l || l->parent() != s->folder()) continue;
++      s->folder()->stackLayer(l, after);
++      after = l;
++      l->setKind(LayerKind(c.kind));
++      l->setLevel(c.level);
++      l->setTileset(c.tileset);
++      l->setFlags(LayerFlags(c.flags));
++    }
++    s->folder()->incrementVersion();
++    layers = now.layers;
++  }
++}
++
++size_t SpriteSwap::memSize() const
++{
++  size_t n = sizeof(*this);
++  for (const auto& c : cels) {
++    if (c.image) n += c.image->getMemSize();
++    if (c.grid) n += c.grid->t.size()*4;
++  }
++  return n;
++}
++
++void cmd::SwapSprite::onFireNotifications()
++{
++  Sprite* s = get<Sprite>(m_swap->sprite);
++  if (!s || !s->document() || m_swap->layers.empty()) return;
++  DocumentEvent ev(s->document());
++  ev.sprite(s);
++  ev.layer(s->folder()->getLastLayer());
++  s->document()->notifyObservers<DocumentEvent&>(&DocumentObserver::onLayerRestacked, ev);
++}
++
++//////////////////////////////////////////////////////////////////////
++// sync_tiles
++
++SpriteSwapRef sync_tiles(Sprite* sprite, TileMode mode)
++{
++  if (!sprite) return nullptr;
++  const PixelFormat format = sprite->pixelFormat();
++  const color_t mask = sprite->transparentColor();
++  const color_t none = (format == IMAGE_INDEXED ? mask: 0);
++
++  std::vector<Item> items;
++  std::set<CelData*> seen;
++  bool any = false;
++  for (Layer* l : sprite->folder()->getLayersList()) {
++    if (!l->isTilemap()) continue;
++    TilesetRef set = sprite->extra()->set(l->tileset());
++    if (!set || set->tiles.empty() || set->tiles[0]->pixelFormat() != format || set->tiles[0]->maskColor() != mask) any = true;
++    auto li = static_cast<LayerImage*>(l);
++    for (auto it=li->getCelBegin(); it!=li->getCelEnd(); ++it) {
++      CelData* d = (*it)->data();
++      if (!seen.insert(d).second) continue;
++      Item m;
++      m.data = d;
++      m.setId = l->tileset();
++      m.layer = l;
++      const TileGridRef& g = d->grid();
++      m.dirty = (!g || g->image != d->image()->id() || g->version != d->image()->version() ||
++                 (set && (g->w*set->tw != d->image()->width() || g->h*set->th != d->image()->height())));
++      if (m.dirty || g->pos != d->position()) any = true;
++      items.push_back(m);
++    }
++  }
++  if (!any) return nullptr;
++
++  SpriteSwapRef undo = std::make_shared<SpriteSwap>();
++  undo->sprite = sprite->id();
++  std::map<int, Work> works;
++  for (Layer* l : sprite->folder()->getLayersList()) {
++    if (!l->isTilemap() || works.count(l->tileset())) continue;
++    Work& w = works[l->tileset()];
++    TilesetRef set = sprite->extra()->set(l->tileset());
++    w.set = (set ? std::make_shared<Tileset>(*set): std::make_shared<Tileset>());
++    w.set->id = l->tileset();
++    if (!set) w.changed = true;
++    if (w.set->tiles.empty()) {
++      w.set->tiles.push_back(empty_tile(*w.set, format, mask));
++      w.changed = true;
++    }
++    if (w.set->tiles[0]->pixelFormat() != format || w.set->tiles[0]->maskColor() != mask) {
++      for (size_t i=0; i<w.set->tiles.size(); ++i) {
++        ImageRef& t = w.set->tiles[i];
++        if (!i) { t = empty_tile(*w.set, format, mask); continue; }
++        if (t->pixelFormat() == format) {
++          t.reset(Image::createCopy(t.get()));
++          if (format == IMAGE_INDEXED) {
++            color_t from = set->tiles[i]->maskColor();
++            for (int y=0; y<t->height(); ++y)
++              for (int x=0; x<t->width(); ++x)
++                if (t->getPixel(x, y) == from) t->putPixel(x, y, mask);
++          }
++        }
++        else
++          t.reset(render::convert_pixel_format(t.get(), nullptr, format, DitheringMethod::NONE,
++                                               sprite->rgbMap(0), sprite->palette(0), false, mask));
++        t->setMaskColor(mask);
++      }
++      w.changed = true;
++    }
++    w.load(format, mask);
++  }
++
++  // Which cells changed
++  for (Item& m : items) {
++    Work& w = works[m.setId];
++    const Tileset& s = *w.set;
++    const TileGridRef old = m.data->grid();
++    if (!m.dirty) {
++      m.grid = std::make_shared<TileGrid>(*old);
++      m.grid->pos = m.data->position();
++      for (uint32_t t : m.grid->t)
++        if ((t & kTileId) < w.uses.size()) ++w.uses[t & kTileId];
++      continue;
++    }
++    const Image* im = m.data->image();
++    const gfx::Point p = m.data->position();
++    int ox = (old ? mod(old->pos.x, s.tw): 0), oy = (old ? mod(old->pos.y, s.th): 0);
++    int c0 = divf(p.x-ox, s.tw), r0 = divf(p.y-oy, s.th);
++    int c1 = divf(p.x-ox+im->width()-1, s.tw), r1 = divf(p.y-oy+im->height()-1, s.th);
++    m.grid = std::make_shared<TileGrid>();
++    m.grid->w = c1-c0+1;
++    m.grid->h = r1-r0+1;
++    m.grid->pos = gfx::Point(ox+c0*s.tw, oy+r0*s.th);
++    m.grid->t.assign(size_t(m.grid->w)*m.grid->h, 0);
++    for (int j=0; j<m.grid->h; ++j)
++      for (int i=0; i<m.grid->w; ++i) {
++        int gx = m.grid->pos.x+i*s.tw, gy = m.grid->pos.y+j*s.th;
++        uint32_t o = (old ? old->at(divf(gx-old->pos.x, s.tw), divf(gy-old->pos.y, s.th)): 0);
++        if ((o & kTileId) >= w.px.size()) o = 0;
++        Px px = pixels(im, gx-p.x, gy-p.y, s.tw, s.th, none);
++        int n = j*m.grid->w+i;
++        if (px == flipped(w.px[o & kTileId], s.tw, s.th, o)) {
++          m.grid->t[n] = o;
++          ++w.uses[o & kTileId];
++        }
++        else
++          m.cells.push_back(Item::Cell { n, o, px });
++      }
++  }
++
++  for (auto& kv : works) {
++    Work& w = kv.second;
++    const Tileset& s = *w.set;
++    std::vector<std::pair<Item*, Item::Cell*>> cells;
++    for (Item& m : items)
++      if (m.setId == kv.first)
++        for (auto& c : m.cells) cells.push_back(std::make_pair(&m, &c));
++    if (cells.empty()) continue;
++
++    bool manual = (mode == TileMode::Manual);
++    if (manual) {
++      // When almost everything changed (rotate, resize, new layer) it's not
++      // someone drawing on a tile.
++      size_t total = 0, first = 0;
++      for (Item& m : items) if (m.setId == kv.first && m.dirty) {
++        total += m.grid->t.size();
++        if (!m.data->grid()) ++first;
++      }
++      if (first || (cells.size() > 8 && cells.size()*10 > total*8)) manual = false;
++    }
++
++    if (manual) {
++      std::map<int, Px> edit;
++      for (auto& c : cells) {
++        int id = int(c.second->old & kTileId);
++        if (!id) continue;      // nothing to draw on
++        Px now = unflipped(c.second->px, s.tw, s.th, c.second->old);
++        auto it = edit.find(id);
++        if (it == edit.end()) edit[id] = now;
++        else
++          for (size_t k=0; k<now.size(); ++k)
++            if (now[k] != w.px[id][k]) it->second[k] = now[k];
++      }
++      for (auto& e : edit) w.put(e.first, e.second, format, mask);
++      for (auto& c : cells) {
++        c.first->grid->t[c.second->i] = c.second->old;
++        ++w.uses[c.second->old & kTileId];
++      }
++    }
++    else {
++      const Px blank(size_t(s.tw)*s.th, none);
++      for (auto& c : cells) {
++        uint32_t& cell = c.first->grid->t[c.second->i];
++        if (c.second->px == blank) { cell = 0; continue; }
++        uint32_t t = w.find(c.second->px);
++        if (!t) {
++          uint32_t id = c.second->old & kTileId;
++          if (mode == TileMode::Auto && id && !w.uses[id]) {
++            w.put(id, unflipped(c.second->px, s.tw, s.th, c.second->old), format, mask);
++            t = c.second->old;
++          }
++          else {
++            t = uint32_t(w.px.size());
++            w.put(int(t), c.second->px, format, mask);
++          }
++        }
++        cell = t;
++        ++w.uses[t & kTileId];
++      }
++    }
++  }
++
++  // The image of each cel, from its tiles
++  for (Item& m : items) {
++    Work& w = works[m.setId];
++    const Tileset& s = *w.set;
++    bool redo = m.dirty;
++    if (!redo && !w.updated.empty())
++      for (uint32_t t : m.grid->t)
++        if (w.updated.count(int(t & kTileId))) { redo = true; break; }
++    const TileGridRef old = m.data->grid();
++    if (!redo) {
++      if (old->pos != m.data->position()) {
++        undo->keep(m.data);
++        m.data->setGrid(m.grid);
++      }
++      continue;
++    }
++    // Without empty borders
++    int a = m.grid->w, b = m.grid->h, c = -1, d = -1;
++    for (int j=0; j<m.grid->h; ++j)
++      for (int i=0; i<m.grid->w; ++i)
++        if (m.grid->at(i, j) & kTileId) { a = std::min(a, i); b = std::min(b, j); c = std::max(c, i); d = std::max(d, j); }
++    if (c < 0) a = b = c = d = 0;
++    if (a || b || c+1 < m.grid->w || d+1 < m.grid->h) {
++      auto g = std::make_shared<TileGrid>();
++      g->w = c-a+1;
++      g->h = d-b+1;
++      g->pos = gfx::Point(m.grid->pos.x+a*s.tw, m.grid->pos.y+b*s.th);
++      for (int j=b; j<=d; ++j)
++        for (int i=a; i<=c; ++i) g->t.push_back(m.grid->at(i, j));
++      m.grid = g;
++    }
++    ImageRef im = render_tile_grid(*m.grid, s, format, mask);
++    const Image* now = m.data->image();
++    if (m.data->position() == m.grid->pos && now->width() == im->width() && now->height() == im->height() &&
++        now->pixelFormat() == format &&
++        pixels(now, 0, 0, im->width(), im->height(), none) == pixels(im.get(), 0, 0, im->width(), im->height(), none))
++      im = m.data->imageRef();
++    m.grid->image = im->id();
++    m.grid->version = im->version();
++    undo->keep(m.data);
++    m.data->setImage(im);
++    m.data->setPosition(m.grid->pos);
++    m.data->setGrid(m.grid);
++  }
++
++  for (auto& kv : works)
++    if (kv.second.changed) {
++      auto e = std::make_shared<SpriteExtra>(*sprite->extra());
++      if (!undo->extra) undo->extra = sprite->extra();
++      bool found = false;
++      for (auto& t : e->sets)
++        if (t->id == kv.first) { t = kv.second.set; found = true; }
++      if (!found) e->sets.push_back(kv.second.set);
++      sprite->setExtra(e);
++    }
++  if (undo->cels.empty() && !undo->extra) return nullptr;
++  return undo;
++}
++
++} // namespace app
+diff --git a/src/app/tiles.h b/src/app/tiles.h
+new file mode 100644
+index 0000000..64fa5e1
+--- /dev/null
++++ b/src/app/tiles.h
+@@ -0,0 +1,75 @@
++// LibreSprite | Copyright (C) 2026 KrathK9722 (Korite)
++//
++// This program is free software; you can redistribute it and/or modify
++// it under the terms of the GNU General Public License version 2 as
++// published by the Free Software Foundation.
++//
++// Tilemaps: a tilemap cel is always a normal image (so every tool, filter
++// and command works on it) plus the grid of tiles that describes it. When a
++// transaction ends, sync_tiles() looks for images that changed and updates
++// the grids and the tileset.
++
++#pragma once
++
++#include "app/cmd.h"
++#include "doc/cel_data.h"
++#include "doc/layer_list.h"
++#include "doc/pixel_format.h"
++#include "doc/tiles.h"
++
++#include <functional>
++#include <memory>
++#include <vector>
++
++namespace doc {
++  class Sprite;
++}
++
++namespace app {
++
++  enum class TileMode { Auto = 0, Manual = 1, Stack = 2 };
++  extern TileMode tile_mode;
++
++  // Actions of the shell on layers with groups: "leva", "tira", "duplica"
++  extern bool (*layer_hook)(const char* action, int a, int b);
++  // Asks the shell for one of its own windows. False if there is no shell.
++  extern bool shell_window(const char* name, int id);
++
++  doc::ImageRef empty_tile(const doc::Tileset& set, doc::PixelFormat format, doc::color_t mask);
++  doc::ImageRef render_tile_grid(const doc::TileGrid& grid, const doc::Tileset& set, doc::PixelFormat format, doc::color_t mask);
++
++  // Old (or new) state of what changed: swap() exchanges it with the current one.
++  struct SpriteSwap {
++    struct Data { doc::ObjectId id; doc::ImageRef image; gfx::Point pos; doc::TileGridRef grid; int z; int opacity; };
++    struct Lay { doc::ObjectId id; int kind, level, tileset, flags; };
++    doc::ObjectId sprite = 0;
++    std::vector<Data> cels;
++    doc::SpriteExtraRef extra;
++    std::vector<Lay> layers;            // same order as the list, when it's not empty
++    void keep(doc::CelData* data);      // call it before changing "data"
++    void keepLayers(doc::Sprite* sprite);
++    void swap();
++    size_t memSize() const;
++  };
++  typedef std::shared_ptr<SpriteSwap> SpriteSwapRef;
++
++  // Changes already done, with what is needed to go back. Null if there is nothing to do.
++  SpriteSwapRef sync_tiles(doc::Sprite* sprite, TileMode mode);
++
++  namespace cmd {
++    // The change was already made when it's executed for the first time.
++    class SwapSprite : public Cmd {
++    public:
++      SwapSprite(const SpriteSwapRef& s) : m_swap(s) { }
++    protected:
++      void onExecute() override { }
++      void onUndo() override { m_swap->swap(); }
++      void onRedo() override { m_swap->swap(); }
++      void onFireNotifications() override;
++      size_t onMemSize() const override { return sizeof(*this) + m_swap->memSize(); }
++    private:
++      SpriteSwapRef m_swap;
++    };
++  }
++
++} // namespace app
 diff --git a/src/app/tools/stroke.h b/src/app/tools/stroke.h
 index 6e865fe..58f3cf9 100644
 --- a/src/app/tools/stroke.h
@@ -484,6 +2587,130 @@ index 6e865fe..58f3cf9 100644
  #include "gfx/point.h"
  #include "gfx/rect.h"
  
+diff --git a/src/app/transaction.cpp b/src/app/transaction.cpp
+index a52b9e1..7658b95 100644
+--- a/src/app/transaction.cpp
++++ b/src/app/transaction.cpp
+@@ -15,6 +15,7 @@
+ #include "app/context_access.h"
+ #include "app/document.h"
+ #include "app/document_undo.h"
++#include "app/tiles.h"
+ #include "doc/sprite.h"
+ 
+ namespace app {
+@@ -26,6 +27,7 @@ Transaction::Transaction(Context* ctx, const std::string& label, Modification mo
+   , m_cmds(NULL)
+ {
+   m_undo = m_ctx->activeDocument()->undoHistory();
++  m_sprite = m_ctx->activeDocument()->sprite();
+   m_cmds = new CmdTransaction(label,
+     modification == Modification::ModifyDocument,
+     m_undo->savedCounter());
+@@ -55,6 +57,10 @@ void Transaction::commit()
+ {
+   ASSERT(m_cmds);
+ 
++  // Tilemaps: updates the tiles of what was drawn
++  if (SpriteSwapRef s = sync_tiles(m_sprite, tile_mode))
++    execute(new cmd::SwapSprite(s));
++
+   m_cmds->commit();
+   m_undo->add(m_cmds);
+   m_cmds = NULL;
+diff --git a/src/app/transaction.h b/src/app/transaction.h
+index e51b128..50ba5f7 100644
+--- a/src/app/transaction.h
++++ b/src/app/transaction.h
+@@ -9,6 +9,8 @@
+ 
+ #include <string>
+ 
++namespace doc { class Sprite; }
++
+ namespace app {
+ 
+   class Cmd;
+@@ -59,6 +61,7 @@ namespace app {
+ 
+     Context* m_ctx;
+     DocumentUndo* m_undo;
++    doc::Sprite* m_sprite = nullptr;
+     CmdTransaction* m_cmds;
+   };
+ 
+diff --git a/src/app/ui/devconsole_view.cpp b/src/app/ui/devconsole_view.cpp
+index 1a21d13..c762943 100644
+--- a/src/app/ui/devconsole_view.cpp
++++ b/src/app/ui/devconsole_view.cpp
+@@ -60,7 +60,7 @@ protected:
+ 
+ DevConsoleView::DevConsoleView()
+   : Box(VERTICAL)
+-  , m_textBox("Welcome to LibreSprite Scripting Console\n(Experimental)", LEFT)
++  , m_textBox("Console de scripts\n(Experimental)", LEFT)
+   , m_label(">")
+   , m_entry(new CommmandEntry)
+ {
+diff --git a/src/app/ui/editor/editor.cpp b/src/app/ui/editor/editor.cpp
+index 6452957..4c69fff 100644
+--- a/src/app/ui/editor/editor.cpp
++++ b/src/app/ui/editor/editor.cpp
+@@ -471,6 +471,7 @@ void Editor::drawOneSpriteUnclippedRect(ui::Graphics* g, const gfx::Rect& sprite
+     rendered.reset(Image::create(IMAGE_RGB, rc.w, rc.h, m_renderBuffer));
+     m_renderEngine.setupBackground(m_document, rendered->pixelFormat());
+     m_renderEngine.disableOnionskin();
++    m_renderEngine.setReferences(true);
+ 
+     if ((m_flags & kShowOnionskin) == kShowOnionskin) {
+       if (m_docPref.onionskin.active()) {
+@@ -914,6 +915,10 @@ void Editor::flashCurrentLayer()
+ 
+ gfx::Point Editor::autoScroll(MouseMessage* msg, AutoScroll dir)
+ {
++#ifdef __EMSCRIPTEN__
++  // Kothyn: with a finger near the border this was a jump of the camera
++  return msg->position();
++#endif
+   // // Hide the brush preview
+   // HideBrushPreview hide(editor->brushPreview());
+   View* view = View::getView(this);
+diff --git a/src/app/ui/editor/play_state.cpp b/src/app/ui/editor/play_state.cpp
+index aee3db1..f613536 100644
+--- a/src/app/ui/editor/play_state.cpp
++++ b/src/app/ui/editor/play_state.cpp
+@@ -60,7 +60,7 @@ void PlayState::onEnterState(Editor* editor)
+     doc::FrameTag* tag = get_animation_tag(
+       m_editor->sprite(), m_refFrame);
+     if (tag) {
+-      frame = (tag->aniDir() == AniDir::REVERSE ?
++      frame = (tag->aniDir() == AniDir::REVERSE || tag->aniDir() == AniDir::PING_PONG_REVERSE ?
+                tag->toFrame():
+                tag->fromFrame());
+     }
+@@ -71,7 +71,10 @@ void PlayState::onEnterState(Editor* editor)
+   m_toScroll = false;
+   m_nextFrameTime = getNextFrameTime();
+   m_curFrameTick = base::current_tick();
+-  m_pingPongForward = true;
++  {
++    doc::FrameTag* t = (m_editor && m_editor->sprite() ? get_animation_tag(m_editor->sprite(), m_refFrame): nullptr);
++    m_pingPongForward = !(t && t->aniDir() == AniDir::PING_PONG_REVERSE);
++  }
+ 
+   // Maybe we came from ScrollingState and the timer is already
+   // running.
+@@ -164,6 +167,10 @@ void PlayState::onPlaybackTick()
+           case AniDir::REVERSE:
+             atEnd = (frame == tag->fromFrame());
+             break;
++          case AniDir::PING_PONG_REVERSE:
++            atEnd = (m_pingPongForward &&
++                     frame == tag->toFrame());
++            break;
+           case AniDir::PING_PONG:
+             atEnd = (!m_pingPongForward &&
+                      frame == tag->fromFrame());
 diff --git a/src/app/ui/editor/standby_state.cpp b/src/app/ui/editor/standby_state.cpp
 index 96fa531..f9c29e1 100644
 --- a/src/app/ui/editor/standby_state.cpp
@@ -662,7 +2889,7 @@ index 9914ed6..e338259 100644
      DocumentView* getDocView();
      HomeView* getHomeView();
 diff --git a/src/app/ui/timeline.cpp b/src/app/ui/timeline.cpp
-index d6008d9..64454a7 100644
+index d6008d9..e57014c 100644
 --- a/src/app/ui/timeline.cpp
 +++ b/src/app/ui/timeline.cpp
 @@ -56,7 +56,8 @@
@@ -675,6 +2902,388 @@ index d6008d9..64454a7 100644
  
  // Height of the headers.
  #define HDRSIZE         THUMBSIZE
+@@ -75,6 +76,9 @@
+ // Space between the icon-bitmap and the edge of the surrounding button.
+ #define ICONBORDER      0
+ 
++#include "app/tiles.h"
++#include <algorithm>
++
+ namespace app {
+ 
+ using namespace app::skin;
+@@ -378,6 +382,17 @@ bool Timeline::onProcessMessage(Message* msg)
+           break;
+         }
+         case PART_LAYER_TEXT: {
++          if (mouseMsg->left() && validLayer(m_clk.layer) &&
++              groupArrowBounds(m_clk.layer).contains(mouseMsg->position() - bounds().origin())) {
++            m_layers[m_clk.layer]->switchFlags(
++              LayerFlags::Collapsed, !m_layers[m_clk.layer]->hasFlags(LayerFlags::Collapsed));
++            updateRows();
++            updateScrollBars();
++            m_state = STATE_STANDBY;
++            m_clk = Hit(PART_NOTHING);
++            invalidate();
++            return true;
++          }
+           base::ScopedValue<bool> lock(m_fromTimeline, true, false);
+           LayerIndex old_layer = getLayerIndex(m_layer);
+           bool selectLayer = (mouseMsg->left() || !isLayerActive(m_clk.layer));
+@@ -658,7 +673,7 @@ bool Timeline::onProcessMessage(Message* msg)
+             if (m_hot.layer == m_clk.layer && validLayer(m_hot.layer)) {
+               Layer* layer = m_layers[m_clk.layer];
+               ASSERT(layer != NULL);
+-              layer->setVisible(!layer->isVisible());
++              layer->setVisible(!layer->hasFlags(LayerFlags::Visible));
+ 
+               // Redraw all views.
+               m_document->notifyGeneralUpdate();
+@@ -670,7 +685,7 @@ bool Timeline::onProcessMessage(Message* msg)
+             if (m_hot.layer == m_clk.layer && validLayer(m_hot.layer)) {
+               Layer* layer = m_layers[m_clk.layer];
+               ASSERT(layer != NULL);
+-              layer->setEditable(!layer->isEditable());
++              layer->setEditable(!layer->hasFlags(LayerFlags::Editable));
+             }
+             break;
+ 
+@@ -958,6 +973,8 @@ void Timeline::onPaint(ui::PaintEvent& ev)
+     // Draw each visible layer.
+     DrawCelData data;
+     for (layer=last_layer; layer>=first_layer; --layer) {
++      if (!hasRow(layer))
++        continue;
+       {
+         IntersectClip clip(g, getLayerHeadersBounds());
+         if (clip)
+@@ -974,6 +991,12 @@ void Timeline::onPaint(ui::PaintEvent& ev)
+       ASSERT(m_layers[layer]->isImage());
+       if (!m_layers[layer]->isImage())
+         continue;
++      if (m_layers[layer]->isGroup()) {
++        gfx::Rect rc = getPartBounds(Hit(PART_CEL, layer, first_frame));
++        rc = rc.createUnion(getPartBounds(Hit(PART_CEL, layer, this->lastFrame())));
++        drawPart(g, rc, nullptr, skinTheme()->styles.timelineLayer(), isLayerActive(layer), false, false);
++        continue;
++      }
+ 
+       // Get the first CelIterator to be drawn (it is the first cel with cel->frame >= first_frame)
+       LayerImage* layerPtr = static_cast<LayerImage*>(m_layers[layer]);
+@@ -1244,10 +1267,10 @@ void Timeline::setCursor(ui::Message* msg, const Hit& hit)
+ void Timeline::getDrawableLayers(ui::Graphics* g, LayerIndex* first_layer, LayerIndex* last_layer)
+ {
+   int hpx = (clientBounds().h - HDRSIZE - topHeight());
+-  LayerIndex i = lastLayer() - LayerIndex((viewScroll().y+hpx) / LAYSIZE);
++  LayerIndex i = rowLayer((viewScroll().y+hpx) / LAYSIZE);
+   i = MID(firstLayer(), i, lastLayer());
+ 
+-  LayerIndex j = i + LayerIndex(hpx / LAYSIZE + 1);
++  LayerIndex j = rowLayer(viewScroll().y / LAYSIZE);
+   if (!m_layers.empty())
+     j = MID(firstLayer(), j, lastLayer());
+   else
+@@ -1386,7 +1409,7 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
+   // Draw the eye (visible flag).
+   bounds = getPartBounds(Hit(PART_LAYER_EYE_ICON, layerIdx));
+   drawPart(g, bounds, NULL,
+-    layer->isVisible() ? styles.timelineOpenEye(): styles.timelineClosedEye(),
++    layer->hasFlags(LayerFlags::Visible) ? styles.timelineOpenEye(): styles.timelineClosedEye(),
+     is_active,
+     (hotlayer && m_hot.part == PART_LAYER_EYE_ICON),
+     (clklayer && m_clk.part == PART_LAYER_EYE_ICON));
+@@ -1394,7 +1417,7 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
+   // Draw the padlock (editable flag).
+   bounds = getPartBounds(Hit(PART_LAYER_PADLOCK_ICON, layerIdx));
+   drawPart(g, bounds, NULL,
+-    layer->isEditable() ? styles.timelineOpenPadlock(): styles.timelineClosedPadlock(),
++    layer->hasFlags(LayerFlags::Editable) ? styles.timelineOpenPadlock(): styles.timelineClosedPadlock(),
+     is_active,
+     (hotlayer && m_hot.part == PART_LAYER_PADLOCK_ICON),
+     (clklayer && m_clk.part == PART_LAYER_PADLOCK_ICON));
+@@ -1433,10 +1456,33 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
+              (clklayer && m_clk.part == PART_LAYER_TEXT));
+   }
+   else {
+-    drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(),
+-             is_active,
+-             (hotlayer && m_hot.part == PART_LAYER_TEXT),
+-             (clklayer && m_clk.part == PART_LAYER_TEXT));
++    int level = (int(layerIdx) < int(m_levels.size()) ? MIN(m_levels[layerIdx], 8): 0);
++    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference());
++    bool hot = (hotlayer && m_hot.part == PART_LAYER_TEXT), clk = (clklayer && m_clk.part == PART_LAYER_TEXT);
++    if (!level && !icon)
++      drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(), is_active, hot, clk);
++    else {
++      int s = guiscale();
++      drawPart(g, bounds, nullptr, styles.timelineLayer(), is_active, hot, clk);
++      gfx::Color c = (is_active || clk ? skinTheme()->colors.timelineClickedText(): skinTheme()->colors.timelineNormalText());
++      int x = bounds.x + (4+6*level)*s, y = bounds.y + bounds.h/2;
++      if (layer->isGroup()) {
++        if (layer->hasFlags(LayerFlags::Collapsed))
++          for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+(1+k)*s, y-(3-k)*s, s, (7-2*k)*s));
++        else
++          for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+k*s, y-(1-k)*s, (7-2*k)*s, s));
++      }
++      else if (layer->isTilemap()) {
++        for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+(k&1)*4*s, y-(3-(k>>1)*4)*s, 3*s, 3*s));
++      }
++      else if (layer->isReference())
++        g->drawRect(c, gfx::Rect(x, y-3*s, 7*s, 7*s));
++      gfx::Rect rc = bounds;
++      int dx = (6*level + (icon ? 9: 0))*s;
++      rc.x += dx;
++      rc.w -= dx;
++      drawPart(g, rc, layer->name().c_str(), styles.timelineLayerTextOnly(), is_active, hot, clk);
++    }
+   }
+ 
+   if (layer->isBackground()) {
+@@ -1821,7 +1867,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+     case PART_LAYER:
+       if (validLayer(hit.layer)) {
+         return gfx::Rect(bounds.x,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           m_separator_x, LAYSIZE);
+       }
+       break;
+@@ -1829,7 +1875,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+     case PART_LAYER_EYE_ICON:
+       if (validLayer(hit.layer)) {
+         return gfx::Rect(bounds.x,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           FRMSIZE, LAYSIZE);
+       }
+       break;
+@@ -1837,7 +1883,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+     case PART_LAYER_PADLOCK_ICON:
+       if (validLayer(hit.layer)) {
+         return gfx::Rect(bounds.x + FRMSIZE,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           FRMSIZE, LAYSIZE);
+       }
+       break;
+@@ -1845,7 +1891,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+     case PART_LAYER_CONTINUOUS_ICON:
+       if (validLayer(hit.layer)) {
+         return gfx::Rect(bounds.x + 2*FRMSIZE,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           FRMSIZE, LAYSIZE);
+       }
+       break;
+@@ -1854,7 +1900,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+       if (validLayer(hit.layer)) {
+         int x = FRMSIZE*3;
+         return gfx::Rect(bounds.x + x,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           m_separator_x - x, LAYSIZE);
+       }
+       break;
+@@ -1863,7 +1909,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
+       if (validLayer(hit.layer) && hit.frame >= frame_t(0)) {
+         return gfx::Rect(
+           bounds.x + m_separator_x + m_separator_w - 1 + FRMSIZE*hit.frame - viewScroll().x,
+-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
++          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
+           FRMSIZE, LAYSIZE);
+       }
+       break;
+@@ -1942,9 +1988,55 @@ void Timeline::regenerateLayers()
+   for (size_t c=0; c<nlayers; c++)
+     m_layers[c] = m_sprite->indexToLayer(LayerIndex(c));
+ 
++  updateRows();
+   updateScrollBars();
+ }
+ 
++// Layers inside a closed group don't have their own row
++void Timeline::updateRows()
++{
++  m_levels = layer_levels(m_layers);
++  m_rows.assign(m_layers.size(), 0);
++  m_rowLayers.clear();
++  int closed = 1 << 30;
++  for (int i=int(m_layers.size())-1; i>=0; --i) {
++    if (m_levels[i] > closed) {
++      m_rows[i] = int(m_rowLayers.size())-1;
++      continue;
++    }
++    closed = (m_layers[i]->isGroup() && m_layers[i]->hasFlags(LayerFlags::Collapsed) ? m_levels[i]: 1 << 30);
++    m_rows[i] = int(m_rowLayers.size());
++    m_rowLayers.push_back(i);
++  }
++}
++
++bool Timeline::hasRow(LayerIndex layer) const
++{
++  int i = int(layer);
++  return i >= 0 && i < int(m_rows.size()) && m_rowLayers[m_rows[i]] == i;
++}
++
++int Timeline::layerRow(LayerIndex layer) const
++{
++  int i = int(layer);
++  return i >= 0 && i < int(m_rows.size()) ? m_rows[i]: int(lastLayer()) - i;
++}
++
++LayerIndex Timeline::rowLayer(int row) const
++{
++  if (row < 0) return lastLayer() + LayerIndex(1);
++  return row < int(m_rowLayers.size()) ? LayerIndex(m_rowLayers[row]): LayerIndex(-1);
++}
++
++// The arrow that opens and closes a group
++gfx::Rect Timeline::groupArrowBounds(LayerIndex layer) const
++{
++  if (!validLayer(layer) || !m_layers[layer]->isGroup() || int(layer) >= int(m_levels.size())) return gfx::Rect();
++  gfx::Rect rc = getPartBounds(Hit(PART_LAYER_TEXT, layer));
++  int s = guiscale();
++  return gfx::Rect(rc.x, rc.y, (4+6*MIN(m_levels[layer], 8)+12)*s, rc.h);
++}
++
+ void Timeline::updateScrollBars()
+ {
+   gfx::Rect rc = bounds();
+@@ -1980,7 +2072,7 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
+     gfx::Point scroll = viewScroll();
+     int top = topHeight();
+ 
+-    hit.layer = lastLayer() - LayerIndex(
++    hit.layer = rowLayer(
+       (mousePos.y
+         - top
+         - HDRSIZE
+@@ -2103,7 +2195,7 @@ Timeline::Hit Timeline::hitTestCel(const gfx::Point& mousePos)
+   gfx::Point scroll = viewScroll();
+   int top = topHeight();
+ 
+-  hit.layer = lastLayer() - LayerIndex(
++  hit.layer = rowLayer(
+     (mousePos.y
+      - top
+      - HDRSIZE
+@@ -2288,7 +2380,7 @@ void Timeline::showCel(LayerIndex layer, frame_t frame)
+ 
+   gfx::Rect celBounds(
+     viewport.x + FRMSIZE*frame - scroll.x,
+-    viewport.y + LAYSIZE*(lastLayer() - layer) - scroll.y,
++    viewport.y + LAYSIZE*layerRow(layer) - scroll.y,
+     FRMSIZE, LAYSIZE);
+ 
+   // Here we use <= instead of < to avoid jumping between this
+@@ -2329,7 +2421,7 @@ gfx::Size Timeline::getScrollableSize() const
+   if (m_sprite) {
+     return gfx::Size(
+       m_sprite->totalFrames() * FRMSIZE + bounds().w/2,
+-      m_layers.size() * LAYSIZE + bounds().h/2);
++      rowsCount() * LAYSIZE + bounds().h/2);
+   }
+   else
+     return gfx::Size(0, 0);
+@@ -2352,7 +2444,7 @@ gfx::Point Timeline::getMaxScrollablePos() const
+ bool Timeline::allLayersVisible()
+ {
+   for (size_t i=0; i<m_layers.size(); i++)
+-    if (!m_layers[i]->isVisible())
++    if (!m_layers[i]->hasFlags(LayerFlags::Visible))
+       return false;
+ 
+   return true;
+@@ -2361,7 +2453,7 @@ bool Timeline::allLayersVisible()
+ bool Timeline::allLayersInvisible()
+ {
+   for (size_t i=0; i<m_layers.size(); i++)
+-    if (m_layers[i]->isVisible())
++    if (m_layers[i]->hasFlags(LayerFlags::Visible))
+       return false;
+ 
+   return true;
+@@ -2370,7 +2462,7 @@ bool Timeline::allLayersInvisible()
+ bool Timeline::allLayersLocked()
+ {
+   for (size_t i=0; i<m_layers.size(); i++)
+-    if (m_layers[i]->isEditable())
++    if (m_layers[i]->hasFlags(LayerFlags::Editable))
+       return false;
+ 
+   return true;
+@@ -2379,7 +2471,7 @@ bool Timeline::allLayersLocked()
+ bool Timeline::allLayersUnlocked()
+ {
+   for (size_t i=0; i<m_layers.size(); i++)
+-    if (!m_layers[i]->isEditable())
++    if (!m_layers[i]->hasFlags(LayerFlags::Editable))
+       return false;
+ 
+   return true;
+@@ -2433,6 +2525,30 @@ bool Timeline::isFrameActive(frame_t frame) const
+ void Timeline::dropRange(DropOp op)
+ {
+   bool copy = (op == Timeline::kCopy);
++
++  // With groups each layer may enter or leave one of them
++  if (m_range.type() == Range::kLayers && !copy && layer_hook && m_dropRange.enabled()) {
++    bool groups = false;
++    for (Layer* l : m_layers) if (l->isGroup()) groups = true;
++    if (groups) {
++      std::vector<ObjectId> ids;
++      for (LayerIndex i=m_range.layerBegin(); i<=m_range.layerEnd(); ++i) ids.push_back(m_layers[i]->id());
++      ObjectId target = m_layers[m_dropRange.layerBegin()]->id();
++      auto find = [this](ObjectId id) {
++        const LayerList& l = m_sprite->folder()->getLayersList();
++        for (size_t i=0; i<l.size(); ++i) if (l[i]->id() == id) return int(i);
++        return -1;
++      };
++      m_range.disableRange();
++      m_dropRange.disableRange();
++      if (find(ids[0]) < find(target)) std::reverse(ids.begin(), ids.end());
++      for (ObjectId id : ids)
++        layer_hook("leva", find(id), find(target));
++      regenerateLayers();
++      invalidate();
++      return;
++    }
++  }
+   Range newFromRange;
+   DocumentRangePlace place = kDocumentRangeAfter;
+ 
+diff --git a/src/app/ui/timeline.h b/src/app/ui/timeline.h
+index a80db68..7a0afbd 100644
+--- a/src/app/ui/timeline.h
++++ b/src/app/ui/timeline.h
+@@ -266,6 +266,15 @@ namespace app {
+     Range m_dropRange;
+     State m_state;
+     std::vector<Layer*> m_layers;
++    std::vector<int> m_levels;     // depth of each layer
++    std::vector<int> m_rows;       // row of each layer (or of its closed group)
++    std::vector<int> m_rowLayers;  // layer of each row, from top to bottom
++    void updateRows();
++    int rowsCount() const { return int(m_rowLayers.size()); }
++    bool hasRow(LayerIndex layer) const;
++    int layerRow(LayerIndex layer) const;
++    LayerIndex rowLayer(int row) const;
++    gfx::Rect groupArrowBounds(LayerIndex layer) const;
+     int m_separator_x;
+     int m_separator_w;
+     int m_origFrames;
+diff --git a/src/app/util/create_cel_copy.cpp b/src/app/util/create_cel_copy.cpp
+index 0175cb9..f6f7375 100644
+--- a/src/app/util/create_cel_copy.cpp
++++ b/src/app/util/create_cel_copy.cpp
+@@ -73,6 +73,7 @@ std::shared_ptr<Cel> create_cel_copy(std::shared_ptr<const Cel> srcCel,
+ 
+   dstCel->setPosition(srcCel->position());
+   dstCel->setOpacity(srcCel->opacity());
++  dstCel->data()->copyExtra(srcCel->data());
+   dstCel->data()->setUserData(srcCel->data()->userData());
+ 
+   return dstCel;
 diff --git a/src/base/launcher.cpp b/src/base/launcher.cpp
 index cc90452..201b7ec 100644
 --- a/src/base/launcher.cpp
@@ -868,8 +3477,493 @@ index b4adbd1..c1c9260 100644
  
      if (base::FileHandle file = base::open_file(m_filename, "wb")) {
  	std::fwrite(data.c_str(), 1, data.size(), file.get());
+diff --git a/src/doc/anidir.cpp b/src/doc/anidir.cpp
+index ecf8989..b3aa827 100644
+--- a/src/doc/anidir.cpp
++++ b/src/doc/anidir.cpp
+@@ -18,6 +18,7 @@ std::string convert_to_string(AniDir anidir)
+     case AniDir::FORWARD: return "forward";
+     case AniDir::REVERSE: return "reverse";
+     case AniDir::PING_PONG: return "pingpong";
++    case AniDir::PING_PONG_REVERSE: return "pingpong_reverse";
+   }
+   return "";
+ }
+diff --git a/src/doc/anidir.h b/src/doc/anidir.h
+index d81ff75..402c01c 100644
+--- a/src/doc/anidir.h
++++ b/src/doc/anidir.h
+@@ -14,6 +14,7 @@ namespace doc {
+     FORWARD = 0,
+     REVERSE = 1,
+     PING_PONG = 2,
++    PING_PONG_REVERSE = 3,
+   };
+ 
+   std::string convert_to_string(AniDir anidir);
+diff --git a/src/doc/blend_funcs.cpp b/src/doc/blend_funcs.cpp
+index 5134196..2344245 100644
+--- a/src/doc/blend_funcs.cpp
++++ b/src/doc/blend_funcs.cpp
+@@ -644,6 +644,39 @@ color_t graya_blender_exclusion(color_t backdrop, color_t src, int opacity)
+   return graya_blender_normal(backdrop, src, opacity);
+ }
+ 
++//////////////////////////////////////////////////////////////////////
++// addition, subtract, divide
++
++static inline int blend_divide(int b, int s) {
++  return b == 0 ? 0: b >= s ? 255: (b*255+s/2)/s;
++}
++
++#define KORITE_BLEND(NAME, EXPR)                                        \
++color_t rgba_blender_##NAME(color_t backdrop, color_t src, int opacity) \
++{                                                                       \
++  if (!(backdrop & rgba_a_mask))                                        \
++    return rgba_blender_normal(backdrop, src, opacity);                 \
++  auto f = [](int b, int s) -> int { return EXPR; };                    \
++  int r = f(rgba_getr(backdrop), rgba_getr(src));                       \
++  int g = f(rgba_getg(backdrop), rgba_getg(src));                       \
++  int b = f(rgba_getb(backdrop), rgba_getb(src));                       \
++  src = rgba(r, g, b, 0) | (src & rgba_a_mask);                         \
++  return rgba_blender_normal(backdrop, src, opacity);                   \
++}                                                                       \
++color_t graya_blender_##NAME(color_t backdrop, color_t src, int opacity)\
++{                                                                       \
++  if (!(backdrop & graya_a_mask))                                       \
++    return graya_blender_normal(backdrop, src, opacity);                \
++  auto f = [](int b, int s) -> int { return EXPR; };                    \
++  int v = f(graya_getv(backdrop), graya_getv(src));                     \
++  src = graya(v, 0) | (src & graya_a_mask);                             \
++  return graya_blender_normal(backdrop, src, opacity);                  \
++}
++
++KORITE_BLEND(addition, MIN(b+s, 255))
++KORITE_BLEND(subtract, MAX(b-s, 0))
++KORITE_BLEND(divide, blend_divide(b, s))
++
+ //////////////////////////////////////////////////////////////////////
+ // indexed
+ 
+@@ -680,6 +713,9 @@ BlendFunc get_rgba_blender(BlendMode blendmode)
+     case BlendMode::HSL_SATURATION: return rgba_blender_hsl_saturation;
+     case BlendMode::HSL_COLOR:      return rgba_blender_hsl_color;
+     case BlendMode::HSL_LUMINOSITY: return rgba_blender_hsl_luminosity;
++    case BlendMode::ADDITION: return rgba_blender_addition;
++    case BlendMode::SUBTRACT: return rgba_blender_subtract;
++    case BlendMode::DIVIDE: return rgba_blender_divide;
+   }
+   ASSERT(false);
+   return rgba_blender_src;
+@@ -710,6 +746,9 @@ BlendFunc get_graya_blender(BlendMode blendmode)
+     case BlendMode::HSL_SATURATION: return graya_blender_normal;
+     case BlendMode::HSL_COLOR:      return graya_blender_normal;
+     case BlendMode::HSL_LUMINOSITY: return graya_blender_normal;
++    case BlendMode::ADDITION: return graya_blender_addition;
++    case BlendMode::SUBTRACT: return graya_blender_subtract;
++    case BlendMode::DIVIDE: return graya_blender_divide;
+   }
+   ASSERT(false);
+   return graya_blender_src;
+diff --git a/src/doc/blend_mode.cpp b/src/doc/blend_mode.cpp
+index c35f735..1d25a20 100644
+--- a/src/doc/blend_mode.cpp
++++ b/src/doc/blend_mode.cpp
+@@ -31,6 +31,9 @@ std::string blend_mode_to_string(BlendMode blendMode)
+     case BlendMode::HSL_SATURATION: return "hsl_saturation";
+     case BlendMode::HSL_COLOR: return "hsl_color";
+     case BlendMode::HSL_LUMINOSITY: return "hsl_luminosity";
++    case BlendMode::ADDITION: return "addition";
++    case BlendMode::SUBTRACT: return "subtract";
++    case BlendMode::DIVIDE: return "divide";
+     default: return "unknown";
+   }
+ }
+diff --git a/src/doc/blend_mode.h b/src/doc/blend_mode.h
+index 750e389..ebc7f0d 100644
+--- a/src/doc/blend_mode.h
++++ b/src/doc/blend_mode.h
+@@ -35,7 +35,10 @@ namespace doc {
+     HSL_HUE         = 12,
+     HSL_SATURATION  = 13,
+     HSL_COLOR       = 14,
+-    HSL_LUMINOSITY  = 15
++    HSL_LUMINOSITY  = 15,
++    ADDITION        = 16,
++    SUBTRACT        = 17,
++    DIVIDE          = 18
+   };
+ 
+   std::string blend_mode_to_string(BlendMode blendMode);
+diff --git a/src/doc/cel.cpp b/src/doc/cel.cpp
+index da6ae4a..2ae45a2 100644
+--- a/src/doc/cel.cpp
++++ b/src/doc/cel.cpp
+@@ -39,6 +39,8 @@ std::shared_ptr<Cel> Cel::createCopy(std::shared_ptr<const Cel> other)
+   auto cel = std::make_shared<Cel>(other->frame(), ImageRef(Image::createCopy(other->image())));
+   cel->setPosition(other->position());
+   cel->setOpacity(other->opacity());
++  cel->data()->copyExtra(other->data());
++  cel->data()->setUserData(other->data()->userData());
+   return cel;
+ }
+ 
+diff --git a/src/doc/cel_data.cpp b/src/doc/cel_data.cpp
+index 6ebff93..43c6631 100644
+--- a/src/doc/cel_data.cpp
++++ b/src/doc/cel_data.cpp
+@@ -30,6 +30,9 @@ CelData::CelData(const CelData& celData)
+   , m_image(celData.m_image)
+   , m_position(celData.m_position)
+   , m_opacity(celData.m_opacity)
++  , m_grid(celData.m_grid)
++  , m_z(celData.m_z)
++  , m_precise(celData.m_precise)
+ {
+ }
+ 
+diff --git a/src/doc/cel_data.h b/src/doc/cel_data.h
+index be3f062..0d06c5c 100644
+--- a/src/doc/cel_data.h
++++ b/src/doc/cel_data.h
+@@ -9,6 +9,7 @@
+ #include "base/shared_ptr.h"
+ #include "doc/image_ref.h"
+ #include "doc/object.h"
++#include "doc/tiles.h"
+ #include "doc/with_user_data.h"
+ 
+ namespace doc {
+@@ -31,6 +32,15 @@ namespace doc {
+     void setPosition(const gfx::Point& pos) { m_position = pos; }
+     void setOpacity(int opacity) { m_opacity = opacity; }
+ 
++    const TileGridRef& grid() const { return m_grid; }
++    void setGrid(const TileGridRef& grid) { m_grid = grid; }
++    int zIndex() const { return m_z; }
++    void setZIndex(int z) { m_z = z; }
++    // Exact bounds (16.16) of the cel extra chunk, empty if there is none
++    const std::vector<uint32_t>& precise() const { return m_precise; }
++    void setPrecise(const std::vector<uint32_t>& b) { m_precise = b; }
++    void copyExtra(const CelData* d) { m_grid = d->m_grid; m_z = d->m_z; m_precise = d->m_precise; }
++
+     virtual int getMemSize() const override {
+       ASSERT(m_image);
+       return sizeof(CelData) + m_image->getMemSize();
+@@ -40,6 +50,9 @@ namespace doc {
+     ImageRef m_image;
+     gfx::Point m_position;      // X/Y screen position
+     int m_opacity;              // Opacity level
++    TileGridRef m_grid;
++    int m_z = 0;
++    std::vector<uint32_t> m_precise;
+   };
+ 
+   typedef base::SharedPtr<CelData> CelDataRef;
+diff --git a/src/doc/cel_data_io.cpp b/src/doc/cel_data_io.cpp
+index bd333bc..18cf775 100644
+--- a/src/doc/cel_data_io.cpp
++++ b/src/doc/cel_data_io.cpp
+@@ -31,6 +31,10 @@ void write_celdata(std::ostream& os, const CelData* celdata)
+   write8(os, celdata->opacity());
+   write32(os, celdata->image()->id());
+   write_user_data(os, celdata->userData());
++  write16(os, uint16_t(int16_t(celdata->zIndex())));
++  write8(os, celdata->precise().size());
++  for (uint32_t v : celdata->precise()) write32(os, v);
++  write_tile_grid(os, celdata->grid().get());
+ }
+ 
+ CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
+@@ -41,6 +45,10 @@ CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
+   int opacity = read8(is);
+   ObjectId imageId = read32(is);
+   UserData userData = read_user_data(is);
++  int z = int16_t(read16(is));
++  std::vector<uint32_t> precise(read8(is));
++  for (auto& v : precise) v = read32(is);
++  TileGridRef grid = read_tile_grid(is);
+ 
+   ImageRef image(subObjects->getImageRef(imageId));
+   if (!image)
+@@ -50,6 +58,9 @@ CelData* read_celdata(std::istream& is, SubObjectsIO* subObjects, bool setId)
+   celdata->setPosition(x, y);
+   celdata->setOpacity(opacity);
+   celdata->setUserData(userData);
++  celdata->setZIndex(z);
++  celdata->setPrecise(precise);
++  celdata->setGrid(grid);
+   if (setId)
+     celdata->setId(id);
+   return celdata.release();
+diff --git a/src/doc/frame_tag.cpp b/src/doc/frame_tag.cpp
+index 9437496..433668d 100644
+--- a/src/doc/frame_tag.cpp
++++ b/src/doc/frame_tag.cpp
+@@ -34,6 +34,8 @@ FrameTag::FrameTag(const FrameTag& other)
+   , m_color(other.m_color)
+   , m_name(other.m_name)
+   , m_aniDir(other.m_aniDir)
++  , m_repeat(other.m_repeat)
++  , m_data(other.m_data)
+ {
+ }
+ 
+@@ -74,7 +76,8 @@ void FrameTag::setAniDir(AniDir aniDir)
+ {
+   ASSERT(m_aniDir == AniDir::FORWARD ||
+          m_aniDir == AniDir::REVERSE ||
+-         m_aniDir == AniDir::PING_PONG);
++         m_aniDir == AniDir::PING_PONG ||
++         m_aniDir == AniDir::PING_PONG_REVERSE);
+ 
+   m_aniDir = aniDir;
+ }
+diff --git a/src/doc/frame_tag.h b/src/doc/frame_tag.h
+index 2e59a93..d457bb0 100644
+--- a/src/doc/frame_tag.h
++++ b/src/doc/frame_tag.h
+@@ -11,6 +11,7 @@
+ #include "doc/color.h"
+ #include "doc/frame.h"
+ #include "doc/object.h"
++#include "doc/user_data.h"
+ 
+ #include <string>
+ 
+@@ -30,6 +31,11 @@ namespace doc {
+     color_t color() const { return m_color; }
+     AniDir aniDir() const { return m_aniDir; }
+ 
++    int repeat() const { return m_repeat; }
++    void setRepeat(int n) { m_repeat = n; }
++    const UserData& userData() const { return m_data; }
++    void setUserData(const UserData& d) { m_data = d; }
++
+     void setFrameRange(frame_t from, frame_t to);
+     void setName(const std::string& name);
+     void setColor(color_t color);
+@@ -43,6 +49,8 @@ namespace doc {
+     color_t m_color;
+     std::string m_name;
+     AniDir m_aniDir;
++    int m_repeat = 0;
++    UserData m_data;
+ 
+     // Disable operator=
+     FrameTag& operator=(FrameTag&);
+diff --git a/src/doc/frame_tag_io.cpp b/src/doc/frame_tag_io.cpp
+index b064850..b79240d 100644
+--- a/src/doc/frame_tag_io.cpp
++++ b/src/doc/frame_tag_io.cpp
+@@ -13,6 +13,7 @@
+ #include "base/serialization.h"
+ #include "doc/frame_tag.h"
+ #include "doc/string_io.h"
++#include "doc/user_data_io.h"
+ 
+ #include <iostream>
+ #include <memory>
+@@ -32,6 +33,8 @@ void write_frame_tag(std::ostream& os, const FrameTag* tag)
+   write32(os, tag->color());
+   write8(os, (int)tag->aniDir());
+   write_string(os, tag->name());
++  write16(os, tag->repeat());
++  write_user_data(os, tag->userData());
+ }
+ 
+ FrameTag* read_frame_tag(std::istream& is, bool setId)
+@@ -42,11 +45,15 @@ FrameTag* read_frame_tag(std::istream& is, bool setId)
+   color_t color = read32(is);
+   AniDir aniDir = (AniDir)read8(is);
+   std::string name = read_string(is);
++  int repeat = read16(is);
++  UserData data = read_user_data(is);
+ 
+   std::unique_ptr<FrameTag> tag(new FrameTag(from, to));
+   tag->setColor(color);
+   tag->setAniDir(aniDir);
+   tag->setName(name);
++  tag->setRepeat(repeat);
++  tag->setUserData(data);
+   if (setId)
+     tag->setId(id);
+   return tag.release();
+diff --git a/src/doc/handle_anidir.cpp b/src/doc/handle_anidir.cpp
+index 9ba10c1..a8cf734 100644
+--- a/src/doc/handle_anidir.cpp
++++ b/src/doc/handle_anidir.cpp
+@@ -57,6 +57,7 @@ frame_t calculate_next_frame(
+       while (frame < first) frame += frameRange;
+       break;
+ 
++    case AniDir::PING_PONG_REVERSE:
+     case AniDir::PING_PONG: {
+       bool invertPingPong;
+       if (frameDelta < 0) {
+diff --git a/src/doc/layer.cpp b/src/doc/layer.cpp
+index 3131db8..1da71c3 100644
+--- a/src/doc/layer.cpp
++++ b/src/doc/layer.cpp
+@@ -75,6 +75,51 @@ Layer* Layer::getNext() const
+   return NULL;
+ }
+ 
++std::vector<int> layer_levels(const LayerList& layers)
++{
++  std::vector<int> r(layers.size(), 0);
++  int allowed = 0;
++  for (int i=int(layers.size())-1; i>=0; --i) {
++    r[i] = std::max(0, std::min(layers[i]->rawLevel(), allowed));
++    allowed = r[i] + (layers[i]->isGroup() ? 1: 0);
++  }
++  return r;
++}
++
++Layer* Layer::group() const
++{
++  if (!m_parent || m_level <= 0) return nullptr;
++  const LayerList& l = m_parent->getLayersList();
++  std::vector<int> v = layer_levels(l);
++  size_t i = std::find(l.begin(), l.end(), this) - l.begin();
++  if (i >= l.size()) return nullptr;
++  for (size_t j=i+1; j<l.size(); ++j)
++    if (v[j] < v[i]) return l[j];
++  return nullptr;
++}
++
++int Layer::level() const
++{
++  int n = 0;
++  for (Layer* g = group(); g; g = g->group()) ++n;
++  return n;
++}
++
++bool Layer::isVisible() const
++{
++  if (!hasFlags(LayerFlags::Visible)) return false;
++  Layer* g = group();
++  return !g || g->isVisible();
++}
++
++bool Layer::isEditable() const
++{
++  if (!hasFlags(LayerFlags::Editable) || isGroup() || isReference()) return false;
++  for (Layer* g = group(); g; g = g->group())
++    if (!g->hasFlags(LayerFlags::Editable)) return false;
++  return true;
++}
++
+ std::shared_ptr<Cel> Layer::cel(frame_t frame) const
+ {
+   return NULL;
+diff --git a/src/doc/layer.h b/src/doc/layer.h
+index 3a2e2d8..03047b4 100644
+--- a/src/doc/layer.h
++++ b/src/doc/layer.h
+@@ -33,10 +33,16 @@ namespace doc {
+     LockMove   = 4,             // Cannot be moved
+     Background = 8,             // Stack order cannot be changed
+     Continuous = 16,            // Prefer to link cels when the user copy them
++    Collapsed  = 32,            // Group shown closed
++    Reference  = 64,            // Reference layer: seen, never drawn
+ 
+     BackgroundLayerFlags = LockMove | Background,
+   };
+ 
++  // The list of layers is flat. A group is a layer without cels that
++  // comes right after (above) its children, which have a higher level.
++  enum class LayerKind { Image = 0, Group = 1, Tilemap = 2 };
++
+   class Layer : public WithUserData {
+   protected:
+     Layer(ObjectType type, Sprite* sprite);
+@@ -62,8 +68,24 @@ namespace doc {
+ 
+     bool isBackground() const  { return hasFlags(LayerFlags::Background); }
+     bool isTransparent() const { return !hasFlags(LayerFlags::Background); }
+-    bool isVisible() const     { return hasFlags(LayerFlags::Visible); }
+-    bool isEditable() const    { return hasFlags(LayerFlags::Editable); }
++    bool isGroup() const       { return m_kind == LayerKind::Group; }
++    bool isTilemap() const     { return m_kind == LayerKind::Tilemap; }
++    bool isReference() const   { return hasFlags(LayerFlags::Reference); }
++    LayerKind kind() const     { return m_kind; }
++    void setKind(LayerKind k)  { m_kind = k; }
++    int rawLevel() const       { return m_level; }
++    void setLevel(int level)   { m_level = level; }
++    int level() const;               // real depth, given the layers around
++    Layer* group() const;            // group where this layer is, or null
++    int tileset() const        { return m_tileset; }
++    void setTileset(int id)    { m_tileset = id; }
++    const std::string& uuid() const { return m_uuid; }
++    void setUuid(const std::string& u) { m_uuid = u; }
++    void copyExtra(const Layer* from) { m_kind = from->m_kind; m_level = from->m_level; m_tileset = from->m_tileset; }
++
++    // Visible/editable taking into account the groups
++    bool isVisible() const;
++    bool isEditable() const;
+     bool isMovable() const     { return !hasFlags(LayerFlags::LockMove); }
+     bool isContinuous() const  { return hasFlags(LayerFlags::Continuous); }
+ 
+@@ -101,6 +123,10 @@ namespace doc {
+     Sprite* m_sprite;             // owner of the layer
+     LayerFolder* m_parent;        // parent layer
+     LayerFlags m_flags;           // stack order cannot be changed
++    LayerKind m_kind = LayerKind::Image;
++    int m_level = 0;
++    int m_tileset = -1;
++    std::string m_uuid;
+ 
+     // Disable assigment
+     Layer& operator=(const Layer& other);
+@@ -184,4 +210,7 @@ namespace doc {
+     LayerList m_layers;
+   };
+ 
++  // Real depth of each layer of a flat list
++  std::vector<int> layer_levels(const LayerList& layers);
++
+ } // namespace doc
+diff --git a/src/doc/layer_io.cpp b/src/doc/layer_io.cpp
+index 3d128b7..08eeb66 100644
+--- a/src/doc/layer_io.cpp
++++ b/src/doc/layer_io.cpp
+@@ -42,6 +42,11 @@ void write_layer(std::ostream& os, const Layer* layer)
+   write32(os, static_cast<int>(layer->flags())); // Flags
+   write16(os, static_cast<int>(layer->type()));  // Type
+ 
++  write8(os, int(layer->kind()));
++  write16(os, layer->rawLevel());
++  write32(os, layer->tileset());
++  write_string(os, layer->uuid());
++
+   switch (layer->type()) {
+ 
+     case ObjectType::LayerImage: {
+@@ -109,6 +114,10 @@ Layer* read_layer(std::istream& is, SubObjectsFromSprite* subObjects)
+   std::string name = read_string(is);
+   uint32_t flags = read32(is);                     // Flags
+   uint16_t layer_type = read16(is);                // Type
++  LayerKind kind = LayerKind(read8(is));
++  int level = read16(is);
++  int tileset = int(read32(is));
++  std::string uuid = read_string(is);
+   std::unique_ptr<Layer> layer;
+ 
+   switch (static_cast<ObjectType>(layer_type)) {
+@@ -176,6 +185,10 @@ Layer* read_layer(std::istream& is, SubObjectsFromSprite* subObjects)
+     layer->setName(name);
+     layer->setFlags(static_cast<LayerFlags>(flags));
+     layer->setId(id);
++    layer->setKind(kind);
++    layer->setLevel(level);
++    layer->setTileset(tileset);
++    layer->setUuid(uuid);
+     layer->setUserData(userData);
+   }
+ 
 diff --git a/src/doc/sprite.cpp b/src/doc/sprite.cpp
-index bf2482f..5a2fa95 100644
+index bf2482f..3bc5629 100644
 --- a/src/doc/sprite.cpp
 +++ b/src/doc/sprite.cpp
 @@ -99,7 +99,7 @@ Sprite* Sprite::createBasicSprite(doc::PixelFormat format, int width, int height
@@ -881,6 +3975,261 @@ index bf2482f..5a2fa95 100644
  
      // Create the cel.
      {
+@@ -462,7 +462,7 @@ void Sprite::pickCels(int x, int y, frame_t frame, int opacityThreshold, CelList
+ 
+   for (int i=(int)layers.size()-1; i>=0; --i) {
+     Layer* layer = layers[i];
+-    if (!layer->isImage() || !layer->isVisible())
++    if (!layer->isImage() || !layer->isVisible() || layer->isReference())
+       continue;
+ 
+     auto cel = layer->cel(frame);
+diff --git a/src/doc/sprite.h b/src/doc/sprite.h
+index 8a61fd4..b7cc04d 100644
+--- a/src/doc/sprite.h
++++ b/src/doc/sprite.h
+@@ -16,6 +16,7 @@
+ #include "doc/layer_index.h"
+ #include "doc/object.h"
+ #include "doc/pixel_format.h"
++#include "doc/tiles.h"
+ #include "doc/sprite_position.h"
+ #include "gfx/rect.h"
+ 
+@@ -142,6 +143,10 @@ namespace doc {
+     void remapImages(frame_t frameFrom, frame_t frameTo, const Remap& remap);
+     void pickCels(int x, int y, frame_t frame, int opacityThreshold, CelList& cels) const;
+ 
++    // Tilesets, slices and other data of the file. Never null.
++    const SpriteExtraRef& extra() const { return m_extra; }
++    void setExtra(const SpriteExtraRef& extra) { m_extra = extra; }
++
+     ////////////////////////////////////////
+     // Iterators
+ 
+@@ -168,6 +173,7 @@ namespace doc {
+     color_t m_transparentColor;
+ 
+     FrameTags m_frameTags;
++    SpriteExtraRef m_extra = std::make_shared<SpriteExtra>();
+ 
+     // Disable default constructor and copying
+     Sprite();
+diff --git a/src/doc/tiles.cpp b/src/doc/tiles.cpp
+new file mode 100644
+index 0000000..fc7758d
+--- /dev/null
++++ b/src/doc/tiles.cpp
+@@ -0,0 +1,50 @@
++// LibreSprite Document Library
++// Copyright (c) 2026 KrathK9722 (Korite)
++//
++// This file is released under the terms of the MIT license.
++// Read LICENSE.txt for more information.
++
++#ifdef HAVE_CONFIG_H
++#include "config.h"
++#endif
++
++#include "doc/tiles.h"
++
++#include "base/serialization.h"
++
++#include <iostream>
++
++namespace doc {
++
++using namespace base::serialization;
++using namespace base::serialization::little_endian;
++
++void write_tile_grid(std::ostream& os, const TileGrid* g)
++{
++  write8(os, g ? 1: 0);
++  if (!g) return;
++  write32(os, g->w);
++  write32(os, g->h);
++  write32(os, g->pos.x);
++  write32(os, g->pos.y);
++  write32(os, g->image);
++  write32(os, g->version);
++  for (uint32_t t : g->t) write32(os, t);
++}
++
++TileGridRef read_tile_grid(std::istream& is)
++{
++  if (!read8(is)) return nullptr;
++  auto g = std::make_shared<TileGrid>();
++  g->w = read32(is);
++  g->h = read32(is);
++  g->pos.x = int(read32(is));
++  g->pos.y = int(read32(is));
++  g->image = read32(is);
++  g->version = read32(is);
++  g->t.resize(size_t(g->w)*g->h);
++  for (auto& t : g->t) t = read32(is);
++  return g;
++}
++
++} // namespace doc
+diff --git a/src/doc/tiles.h b/src/doc/tiles.h
+new file mode 100644
+index 0000000..7201f54
+--- /dev/null
++++ b/src/doc/tiles.h
+@@ -0,0 +1,92 @@
++// LibreSprite Document Library
++// Copyright (c) 2026 KrathK9722 (Korite)
++//
++// This file is released under the terms of the MIT license.
++// Read LICENSE.txt for more information.
++//
++// Tilesets, tile grids and slices. Every object here is an immutable
++// snapshot: to change one, copy it, edit the copy and swap the pointer
++// (that swap is what goes to the undo history).
++
++#pragma once
++
++#include "doc/image_ref.h"
++#include "doc/object.h"
++#include "doc/user_data.h"
++#include "gfx/point.h"
++
++#include <cstdint>
++#include <iosfwd>
++#include <memory>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace doc {
++
++  constexpr uint32_t kTileId    = 0x1fffffff;
++  constexpr uint32_t kTileFlipX = 0x80000000;
++  constexpr uint32_t kTileFlipY = 0x40000000;
++  constexpr uint32_t kTileFlipD = 0x20000000; // swap x/y, applied before the others
++
++  struct TileGrid {
++    int w = 0, h = 0;              // size in tiles
++    std::vector<uint32_t> t;       // id | flips, 0 = empty
++    // Which pixels this grid describes (to know when it's outdated)
++    mutable ObjectId image = 0;
++    mutable ObjectVersion version = 0;
++    gfx::Point pos;                // position of the cel in the canvas
++    uint32_t at(int x, int y) const {
++      return (x < 0 || y < 0 || x >= w || y >= h) ? 0: t[size_t(y)*w+x];
++    }
++  };
++  typedef std::shared_ptr<const TileGrid> TileGridRef;
++
++  struct Tileset {
++    int id = 0;
++    uint32_t flags = 2|4;          // .aseprite flags (4: tile 0 is the empty one, 8/16/32: match flipped tiles)
++    int tw = 16, th = 16;
++    int base = 1;
++    std::string name;
++    uint32_t extFile = 0, extId = 0;
++    std::vector<ImageRef> tiles;   // tiles[0] is the empty tile
++    UserData data;
++    std::vector<UserData> tileData;
++  };
++  typedef std::shared_ptr<const Tileset> TilesetRef;
++
++  struct SliceKey {
++    int frame = 0, x = 0, y = 0, w = 0, h = 0;
++    int cx = 0, cy = 0, cw = 0, ch = 0, px = 0, py = 0;
++  };
++  struct Slice {
++    int id = 0;
++    uint32_t flags = 0;            // 1: 9-slice, 2: pivot
++    std::string name;
++    UserData data;
++    std::vector<SliceKey> keys;
++    const SliceKey* at(int frame) const {
++      const SliceKey* r = nullptr;
++      for (const auto& k : keys) if (k.frame <= frame) r = &k;
++      return r;
++    }
++  };
++
++  // What the .aseprite file has besides layers, cels, tags and palettes
++  struct SpriteExtra {
++    std::vector<TilesetRef> sets;
++    std::vector<Slice> slices;
++    std::vector<std::pair<int, std::string>> raw; // chunks kept as they came
++    std::string header;                           // pixel ratio and grid (10 bytes)
++    UserData data;
++    TilesetRef set(int id) const {
++      for (const auto& s : sets) if (s->id == id) return s;
++      return nullptr;
++    }
++  };
++  typedef std::shared_ptr<const SpriteExtra> SpriteExtraRef;
++
++  void write_tile_grid(std::ostream& os, const TileGrid* grid);
++  TileGridRef read_tile_grid(std::istream& is);
++
++} // namespace doc
+diff --git a/src/doc/user_data.h b/src/doc/user_data.h
+index d8fb862..c46493a 100644
+--- a/src/doc/user_data.h
++++ b/src/doc/user_data.h
+@@ -19,18 +19,23 @@ namespace doc {
+ 
+     size_t size() const { return m_text.size(); }
+     bool isEmpty() const {
+-      return m_text.empty() && !doc::rgba_geta(m_color);
++      return m_text.empty() && !doc::rgba_geta(m_color) && m_props.empty();
+     }
+ 
+     const std::string& text() const { return m_text; }
+     color_t color() const { return m_color; }
+ 
++    // Properties (.aseprite 1.3), kept as they came
++    const std::string& props() const { return m_props; }
++    void setProps(const std::string& p) { m_props = p; }
++
+     void setText(const std::string& text) { m_text = text; }
+     void setColor(color_t color) { m_color = color; }
+ 
+     bool operator==(const UserData& other) const {
+       return (m_text == other.m_text &&
+-              m_color == other.m_color);
++              m_color == other.m_color &&
++              m_props == other.m_props);
+     }
+ 
+     bool operator!=(const UserData& other) const {
+@@ -40,6 +45,7 @@ namespace doc {
+   private:
+     std::string m_text;
+     color_t m_color;
++    std::string m_props;
+   };
+ 
+ } // namespace doc
+diff --git a/src/doc/user_data_io.cpp b/src/doc/user_data_io.cpp
+index 2d458ff..d173170 100644
+--- a/src/doc/user_data_io.cpp
++++ b/src/doc/user_data_io.cpp
+@@ -25,6 +25,8 @@ void write_user_data(std::ostream& os, const UserData& userData)
+ {
+   write_string(os, userData.text());
+   write32(os, userData.color());
++  write32(os, userData.props().size());
++  os.write(userData.props().data(), userData.props().size());
+ }
+ 
+ UserData read_user_data(std::istream& is)
+@@ -32,6 +34,9 @@ UserData read_user_data(std::istream& is)
+   UserData userData;
+   userData.setText(read_string(is));
+   userData.setColor(read32(is));
++  std::string props(read32(is), 0);
++  if (!props.empty()) is.read(&props[0], props.size());
++  userData.setProps(props);
+   return userData;
+ }
+ 
 diff --git a/src/ft/face.h b/src/ft/face.h
 index 6888c6c..cd8ca71 100644
 --- a/src/ft/face.h
@@ -894,6 +4243,221 @@ index 6888c6c..cd8ca71 100644
  #include "base/disable_copying.h"
  #include "base/string.h"
  #include "ft/freetype_headers.h"
+diff --git a/src/render/render.cpp b/src/render/render.cpp
+index 223519d..dcf4738 100644
+--- a/src/render/render.cpp
++++ b/src/render/render.cpp
+@@ -17,6 +17,11 @@
+ #include "doc/handle_anidir.h"
+ #include "doc/image_impl.h"
+ #include "gfx/clip.h"
++#include "doc/image_ref.h"
++
++#include <algorithm>
++#include <cmath>
++#include <vector>
+ #include "gfx/region.h"
+ 
+ namespace render {
+@@ -812,7 +817,8 @@ void Render::renderLayer(
+   BlendMode blendMode)
+ {
+   // we can't read from this layer
+-  if (!layer->isVisible())
++  if (!layer->isVisible() || layer->isGroup() ||
++      (layer->isReference() && !m_references))
+     return;
+ 
+   gfx::Rect extraArea;
+@@ -846,7 +852,11 @@ void Render::renderLayer(
+         break;
+ 
+       auto cel = layer->cel(frame);
+-      if (cel) {
++      if (cel && layer->isReference()) {
++        if (blendMode == BlendMode::UNSPECIFIED && m_globalOpacity == 255)
++          renderReference(image, static_cast<const LayerImage*>(layer), cel.get(), area, zoom);
++      }
++      else if (cel) {
+         Palette* pal = m_sprite->palette(frame);
+         const Image* celImage;
+         gfx::Point celPos;
+@@ -916,13 +926,8 @@ void Render::renderLayer(
+       LayerConstIterator it = static_cast<const LayerFolder*>(layer)->getLayerBegin();
+       LayerConstIterator end = static_cast<const LayerFolder*>(layer)->getLayerEnd();
+ 
+-      for (; it != end; ++it) {
+-        renderLayer(*it, image,
+-          area, frame, zoom, compositeImage,
+-          render_background,
+-          render_transparent,
+-          blendMode);
+-      }
++      renderLayers(LayerList(it, end), image, area, frame, zoom, compositeImage,
++                   render_background, render_transparent, blendMode, 0);
+       break;
+     }
+ 
+@@ -945,6 +950,113 @@ void Render::renderLayer(
+   }
+ }
+ 
++// Children of a list that may have groups with their own opacity/blend mode
++void Render::renderLayers(
++  const LayerList& layers, Image* image,
++  const gfx::Clip& area, frame_t frame, Zoom zoom,
++  CompositeImageFunc compositeImage,
++  bool render_background, bool render_transparent,
++  BlendMode blendMode, int depth)
++{
++  // The z-index moves a cel up or down only in its frame
++  LayerList order = layers;
++  bool z = false;
++  for (Layer* l : layers) {
++    auto cel = l->cel(frame);
++    if (cel && cel->data()->zIndex()) z = true;
++  }
++  if (z) {
++    std::vector<std::pair<std::pair<int,int>, Layer*>> k;
++    for (size_t i=0; i<layers.size(); ++i) {
++      auto cel = layers[i]->cel(frame);
++      int n = (cel ? cel->data()->zIndex(): 0);
++      k.push_back(std::make_pair(std::make_pair(int(i)+n, n), layers[i]));
++    }
++    std::stable_sort(k.begin(), k.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
++    for (size_t i=0; i<k.size(); ++i) order[i] = k[i].second;
++  }
++
++  std::vector<int> level;
++  bool special = false;
++  if (render_transparent && !z && blendMode == BlendMode::UNSPECIFIED && depth < 16 &&
++      image->pixelFormat() != IMAGE_INDEXED && image->pixelFormat() != IMAGE_BITMAP)
++    for (Layer* l : order)
++      if (l->isGroup() && (static_cast<LayerImage*>(l)->opacity() != 255 ||
++                           static_cast<LayerImage*>(l)->blendMode() != BlendMode::NORMAL)) special = true;
++  if (special) level = layer_levels(order);
++
++  for (size_t i=0; i<order.size(); ++i) {
++    if (special) {
++      // The outermost special group that has this layer
++      size_t g = 0;
++      int cur = level[i];
++      for (size_t j=i+1; j<order.size() && cur > 0; ++j)
++        if (level[j] < cur) {
++          cur = level[j];
++          LayerImage* l = static_cast<LayerImage*>(order[j]);
++          if (l->isGroup() && (l->opacity() != 255 || l->blendMode() != BlendMode::NORMAL)) g = j;
++        }
++      if (g) {
++        LayerImage* group = static_cast<LayerImage*>(order[g]);
++        if (group->isVisible() && group->opacity() > 0) {
++          ImageRef tmp(Image::create(image->pixelFormat(), area.size.w, area.size.h));
++          clear_image(tmp.get(), 0);
++          renderLayers(LayerList(order.begin()+i, order.begin()+g), tmp.get(),
++                       gfx::Clip(0, 0, area.srcBounds()), frame, zoom, compositeImage,
++                       render_background, render_transparent, blendMode, depth+1);
++          CompositeImageFunc f = get_image_composition(image->pixelFormat(), tmp->pixelFormat(), Zoom(1, 1));
++          if (f)
++            f(image, tmp.get(), m_sprite->palette(frame),
++              gfx::Clip(area.dst.x, area.dst.y, 0, 0, area.size.w, area.size.h),
++              group->opacity(), group->blendMode(), Zoom(1, 1));
++        }
++        i = g;
++        continue;
++      }
++    }
++    renderLayer(order[i], image, area, frame, zoom, compositeImage,
++                render_background, render_transparent, blendMode);
++  }
++}
++
++// An image with any scale, only to look at it while drawing
++void Render::renderReference(
++  Image* dst, const LayerImage* layer, const Cel* cel,
++  const gfx::Clip& area, Zoom zoom)
++{
++  const Image* im = cel->image();
++  if (dst->pixelFormat() != IMAGE_RGB || !im) return;
++  double x = cel->x(), y = cel->y(), w = im->width(), h = im->height();
++  const auto& p = cel->data()->precise();
++  if (p.size() == 4 && int32_t(p[2]) > 0 && int32_t(p[3]) > 0) {
++    x = int32_t(p[0])/65536.0;
++    y = int32_t(p[1])/65536.0;
++    w = int32_t(p[2])/65536.0;
++    h = int32_t(p[3])/65536.0;
++  }
++  const Palette* pal = m_sprite->palette(cel->frame());
++  BlendFunc blend = get_rgba_blender(layer->blendMode());
++  int t, opacity = MUL_UN8(cel->opacity(), layer->opacity(), t);
++  double scale = zoom.scale();
++  for (int j=0; j<area.size.h; ++j) {
++    int v = int(std::floor(((area.src.y+j+.5)/scale - y) * im->height() / h));
++    int dy = area.dst.y+j;
++    if (v < 0 || v >= im->height() || dy < 0 || dy >= dst->height()) continue;
++    for (int i=0; i<area.size.w; ++i) {
++      int u = int(std::floor(((area.src.x+i+.5)/scale - x) * im->width() / w));
++      int dx = area.dst.x+i;
++      if (u < 0 || u >= im->width() || dx < 0 || dx >= dst->width()) continue;
++      color_t c = im->getPixel(u, v);
++      if (im->pixelFormat() == IMAGE_GRAYSCALE)
++        c = rgba(graya_getv(c), graya_getv(c), graya_getv(c), graya_geta(c));
++      else if (im->pixelFormat() == IMAGE_INDEXED)
++        c = (c == im->maskColor() ? 0: pal->getEntry(c));
++      if (rgba_geta(c))
++        dst->putPixel(dx, dy, blend(dst->getPixel(dx, dy), c, opacity));
++    }
++  }
++}
++
+ void Render::renderCel(
+   Image* dst_image,
+   const Image* cel_image,
+diff --git a/src/render/render.h b/src/render/render.h
+index 7cb5ed4..0d1f2d7 100644
+--- a/src/render/render.h
++++ b/src/render/render.h
+@@ -10,6 +10,7 @@
+ #include "doc/blend_mode.h"
+ #include "doc/color.h"
+ #include "doc/frame.h"
++#include "doc/layer_list.h"
+ #include "doc/pixel_format.h"
+ #include "gfx/point.h"
+ #include "gfx/size.h"
+@@ -26,6 +27,7 @@ namespace doc {
+   class FrameTag;
+   class Image;
+   class Layer;
++  class LayerImage;
+   class Palette;
+   class Sprite;
+ }
+@@ -125,6 +127,9 @@ namespace render {
+       frame_t currentFrame);
+     void removeExtraImage();
+ 
++    // Reference layers are for the editor only, never for exported images
++    void setReferences(bool state) { m_references = state; }
++
+     void setOnionskin(const OnionskinOptions& options);
+     void disableOnionskin();
+ 
+@@ -171,6 +176,15 @@ namespace render {
+       int opacity, BlendMode blendMode);
+ 
+   private:
++    void renderLayers(
++      const LayerList& layers, Image* image,
++      const gfx::Clip& area, frame_t frame, Zoom zoom,
++      CompositeImageFunc compositeImage,
++      bool render_background, bool render_transparent,
++      BlendMode blendMode, int depth);
++    void renderReference(Image* dst, const LayerImage* layer, const Cel* cel,
++                         const gfx::Clip& area, Zoom zoom);
++    bool m_references = false;
+     void renderOnionskin(
+       Image* image,
+       const gfx::Clip& area,
 diff --git a/src/she/event_queue.h b/src/she/event_queue.h
 index 6687c7d..8ee1bf9 100644
 --- a/src/she/event_queue.h

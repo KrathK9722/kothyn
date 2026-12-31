@@ -391,6 +391,7 @@ set(SRC_FILES
   ${SRC}/app/tools/tool_box.cpp
   ${SRC}/app/tools/tool_loop_manager.cpp
   ${SRC}/app/transaction.cpp
+  ${SRC}/app/tiles.cpp
   ${SRC}/app/transformation.cpp
   ${SRC}/app/ui/ani_controls.cpp
   ${SRC}/app/ui/app_menuitem.cpp
@@ -578,6 +579,7 @@ set(SRC_FILES
   ${SRC}/doc/sprites.cpp
   ${SRC}/doc/string_io.cpp
   ${SRC}/doc/subobjects_io.cpp
+  ${SRC}/doc/tiles.cpp
   ${SRC}/doc/user_data_io.cpp
   ${SRC}/filters/color_curve.cpp
   ${SRC}/filters/color_curve_filter.cpp
@@ -672,7 +674,6 @@ add_library(modp STATIC ${TP}/modp_b64/modp_b64.c)
 add_library(sini STATIC ${TP}/simpleini/ConvertUTF.c)
 add_library(qjs STATIC ${TP}/quickjs-amalgam/quickjs-amalgam.c)
 target_compile_definitions(qjs PUBLIC QJS_BUILD_LIBC _GNU_SOURCE)
-add_library(delta STATIC ${TP}/delta/JSON.cpp ${TP}/delta/QuickJSInterpreter.cpp)
-add_executable(motor ${SRC_FILES} ${BASE}/ponte.cpp)
-target_link_libraries(motor pixman webp gif tinyxml2 modp sini delta qjs)
+add_executable(motor ${SRC_FILES} ${BASE}/ponte.cpp ${TP}/delta/JSON.cpp ${TP}/delta/QuickJSInterpreter.cpp)
+target_link_libraries(motor pixman webp gif tinyxml2 modp sini qjs)
 set_target_properties(motor PROPERTIES SUFFIX ".js" LINK_FLAGS "${PORTAS} @${BASE}/liga.txt")

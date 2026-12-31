@@ -77,6 +77,9 @@
 // Space between the icon-bitmap and the edge of the surrounding button.
 #define ICONBORDER      0
 
+#include "app/tiles.h"
+#include <algorithm>
+
 namespace app {
 
 using namespace app::skin;
@@ -380,6 +383,17 @@ bool Timeline::onProcessMessage(Message* msg)
           break;
         }
         case PART_LAYER_TEXT: {
+          if (mouseMsg->left() && validLayer(m_clk.layer) &&
+              groupArrowBounds(m_clk.layer).contains(mouseMsg->position() - bounds().origin())) {
+            m_layers[m_clk.layer]->switchFlags(
+              LayerFlags::Collapsed, !m_layers[m_clk.layer]->hasFlags(LayerFlags::Collapsed));
+            updateRows();
+            updateScrollBars();
+            m_state = STATE_STANDBY;
+            m_clk = Hit(PART_NOTHING);
+            invalidate();
+            return true;
+          }
           base::ScopedValue<bool> lock(m_fromTimeline, true, false);
           LayerIndex old_layer = getLayerIndex(m_layer);
           bool selectLayer = (mouseMsg->left() || !isLayerActive(m_clk.layer));
@@ -660,7 +674,7 @@ bool Timeline::onProcessMessage(Message* msg)
             if (m_hot.layer == m_clk.layer && validLayer(m_hot.layer)) {
               Layer* layer = m_layers[m_clk.layer];
               ASSERT(layer != NULL);
-              layer->setVisible(!layer->isVisible());
+              layer->setVisible(!layer->hasFlags(LayerFlags::Visible));
 
               // Redraw all views.
               m_document->notifyGeneralUpdate();
@@ -672,7 +686,7 @@ bool Timeline::onProcessMessage(Message* msg)
             if (m_hot.layer == m_clk.layer && validLayer(m_hot.layer)) {
               Layer* layer = m_layers[m_clk.layer];
               ASSERT(layer != NULL);
-              layer->setEditable(!layer->isEditable());
+              layer->setEditable(!layer->hasFlags(LayerFlags::Editable));
             }
             break;
 
@@ -960,6 +974,8 @@ void Timeline::onPaint(ui::PaintEvent& ev)
     // Draw each visible layer.
     DrawCelData data;
     for (layer=last_layer; layer>=first_layer; --layer) {
+      if (!hasRow(layer))
+        continue;
       {
         IntersectClip clip(g, getLayerHeadersBounds());
         if (clip)
@@ -976,6 +992,12 @@ void Timeline::onPaint(ui::PaintEvent& ev)
       ASSERT(m_layers[layer]->isImage());
       if (!m_layers[layer]->isImage())
         continue;
+      if (m_layers[layer]->isGroup()) {
+        gfx::Rect rc = getPartBounds(Hit(PART_CEL, layer, first_frame));
+        rc = rc.createUnion(getPartBounds(Hit(PART_CEL, layer, this->lastFrame())));
+        drawPart(g, rc, nullptr, skinTheme()->styles.timelineLayer(), isLayerActive(layer), false, false);
+        continue;
+      }
 
       // Get the first CelIterator to be drawn (it is the first cel with cel->frame >= first_frame)
       LayerImage* layerPtr = static_cast<LayerImage*>(m_layers[layer]);
@@ -1246,10 +1268,10 @@ void Timeline::setCursor(ui::Message* msg, const Hit& hit)
 void Timeline::getDrawableLayers(ui::Graphics* g, LayerIndex* first_layer, LayerIndex* last_layer)
 {
   int hpx = (clientBounds().h - HDRSIZE - topHeight());
-  LayerIndex i = lastLayer() - LayerIndex((viewScroll().y+hpx) / LAYSIZE);
+  LayerIndex i = rowLayer((viewScroll().y+hpx) / LAYSIZE);
   i = MID(firstLayer(), i, lastLayer());
 
-  LayerIndex j = i + LayerIndex(hpx / LAYSIZE + 1);
+  LayerIndex j = rowLayer(viewScroll().y / LAYSIZE);
   if (!m_layers.empty())
     j = MID(firstLayer(), j, lastLayer());
   else
@@ -1388,7 +1410,7 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
   // Draw the eye (visible flag).
   bounds = getPartBounds(Hit(PART_LAYER_EYE_ICON, layerIdx));
   drawPart(g, bounds, NULL,
-    layer->isVisible() ? styles.timelineOpenEye(): styles.timelineClosedEye(),
+    layer->hasFlags(LayerFlags::Visible) ? styles.timelineOpenEye(): styles.timelineClosedEye(),
     is_active,
     (hotlayer && m_hot.part == PART_LAYER_EYE_ICON),
     (clklayer && m_clk.part == PART_LAYER_EYE_ICON));
@@ -1396,7 +1418,7 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
   // Draw the padlock (editable flag).
   bounds = getPartBounds(Hit(PART_LAYER_PADLOCK_ICON, layerIdx));
   drawPart(g, bounds, NULL,
-    layer->isEditable() ? styles.timelineOpenPadlock(): styles.timelineClosedPadlock(),
+    layer->hasFlags(LayerFlags::Editable) ? styles.timelineOpenPadlock(): styles.timelineClosedPadlock(),
     is_active,
     (hotlayer && m_hot.part == PART_LAYER_PADLOCK_ICON),
     (clklayer && m_clk.part == PART_LAYER_PADLOCK_ICON));
@@ -1435,10 +1457,33 @@ void Timeline::drawLayer(ui::Graphics* g, LayerIndex layerIdx)
              (clklayer && m_clk.part == PART_LAYER_TEXT));
   }
   else {
-    drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(),
-             is_active,
-             (hotlayer && m_hot.part == PART_LAYER_TEXT),
-             (clklayer && m_clk.part == PART_LAYER_TEXT));
+    int level = (int(layerIdx) < int(m_levels.size()) ? MIN(m_levels[layerIdx], 8): 0);
+    bool icon = (layer->isGroup() || layer->isTilemap() || layer->isReference());
+    bool hot = (hotlayer && m_hot.part == PART_LAYER_TEXT), clk = (clklayer && m_clk.part == PART_LAYER_TEXT);
+    if (!level && !icon)
+      drawPart(g, bounds, layer->name().c_str(), styles.timelineLayer(), is_active, hot, clk);
+    else {
+      int s = guiscale();
+      drawPart(g, bounds, nullptr, styles.timelineLayer(), is_active, hot, clk);
+      gfx::Color c = (is_active || clk ? skinTheme()->colors.timelineClickedText(): skinTheme()->colors.timelineNormalText());
+      int x = bounds.x + (4+6*level)*s, y = bounds.y + bounds.h/2;
+      if (layer->isGroup()) {
+        if (layer->hasFlags(LayerFlags::Collapsed))
+          for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+(1+k)*s, y-(3-k)*s, s, (7-2*k)*s));
+        else
+          for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+k*s, y-(1-k)*s, (7-2*k)*s, s));
+      }
+      else if (layer->isTilemap()) {
+        for (int k=0; k<4; ++k) g->fillRect(c, gfx::Rect(x+(k&1)*4*s, y-(3-(k>>1)*4)*s, 3*s, 3*s));
+      }
+      else if (layer->isReference())
+        g->drawRect(c, gfx::Rect(x, y-3*s, 7*s, 7*s));
+      gfx::Rect rc = bounds;
+      int dx = (6*level + (icon ? 9: 0))*s;
+      rc.x += dx;
+      rc.w -= dx;
+      drawPart(g, rc, layer->name().c_str(), styles.timelineLayerTextOnly(), is_active, hot, clk);
+    }
   }
 
   if (layer->isBackground()) {
@@ -1823,7 +1868,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
     case PART_LAYER:
       if (validLayer(hit.layer)) {
         return gfx::Rect(bounds.x,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           m_separator_x, LAYSIZE);
       }
       break;
@@ -1831,7 +1876,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
     case PART_LAYER_EYE_ICON:
       if (validLayer(hit.layer)) {
         return gfx::Rect(bounds.x,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           FRMSIZE, LAYSIZE);
       }
       break;
@@ -1839,7 +1884,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
     case PART_LAYER_PADLOCK_ICON:
       if (validLayer(hit.layer)) {
         return gfx::Rect(bounds.x + FRMSIZE,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           FRMSIZE, LAYSIZE);
       }
       break;
@@ -1847,7 +1892,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
     case PART_LAYER_CONTINUOUS_ICON:
       if (validLayer(hit.layer)) {
         return gfx::Rect(bounds.x + 2*FRMSIZE,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           FRMSIZE, LAYSIZE);
       }
       break;
@@ -1856,7 +1901,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
       if (validLayer(hit.layer)) {
         int x = FRMSIZE*3;
         return gfx::Rect(bounds.x + x,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           m_separator_x - x, LAYSIZE);
       }
       break;
@@ -1865,7 +1910,7 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
       if (validLayer(hit.layer) && hit.frame >= frame_t(0)) {
         return gfx::Rect(
           bounds.x + m_separator_x + m_separator_w - 1 + FRMSIZE*hit.frame - viewScroll().x,
-          bounds.y + y + HDRSIZE + LAYSIZE*(lastLayer()-hit.layer) - viewScroll().y,
+          bounds.y + y + HDRSIZE + LAYSIZE*layerRow(hit.layer) - viewScroll().y,
           FRMSIZE, LAYSIZE);
       }
       break;
@@ -1944,7 +1989,53 @@ void Timeline::regenerateLayers()
   for (size_t c=0; c<nlayers; c++)
     m_layers[c] = m_sprite->indexToLayer(LayerIndex(c));
 
+  updateRows();
   updateScrollBars();
+}
+
+// Layers inside a closed group don't have their own row
+void Timeline::updateRows()
+{
+  m_levels = layer_levels(m_layers);
+  m_rows.assign(m_layers.size(), 0);
+  m_rowLayers.clear();
+  int closed = 1 << 30;
+  for (int i=int(m_layers.size())-1; i>=0; --i) {
+    if (m_levels[i] > closed) {
+      m_rows[i] = int(m_rowLayers.size())-1;
+      continue;
+    }
+    closed = (m_layers[i]->isGroup() && m_layers[i]->hasFlags(LayerFlags::Collapsed) ? m_levels[i]: 1 << 30);
+    m_rows[i] = int(m_rowLayers.size());
+    m_rowLayers.push_back(i);
+  }
+}
+
+bool Timeline::hasRow(LayerIndex layer) const
+{
+  int i = int(layer);
+  return i >= 0 && i < int(m_rows.size()) && m_rowLayers[m_rows[i]] == i;
+}
+
+int Timeline::layerRow(LayerIndex layer) const
+{
+  int i = int(layer);
+  return i >= 0 && i < int(m_rows.size()) ? m_rows[i]: int(lastLayer()) - i;
+}
+
+LayerIndex Timeline::rowLayer(int row) const
+{
+  if (row < 0) return lastLayer() + LayerIndex(1);
+  return row < int(m_rowLayers.size()) ? LayerIndex(m_rowLayers[row]): LayerIndex(-1);
+}
+
+// The arrow that opens and closes a group
+gfx::Rect Timeline::groupArrowBounds(LayerIndex layer) const
+{
+  if (!validLayer(layer) || !m_layers[layer]->isGroup() || int(layer) >= int(m_levels.size())) return gfx::Rect();
+  gfx::Rect rc = getPartBounds(Hit(PART_LAYER_TEXT, layer));
+  int s = guiscale();
+  return gfx::Rect(rc.x, rc.y, (4+6*MIN(m_levels[layer], 8)+12)*s, rc.h);
 }
 
 void Timeline::updateScrollBars()
@@ -1982,7 +2073,7 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
     gfx::Point scroll = viewScroll();
     int top = topHeight();
 
-    hit.layer = lastLayer() - LayerIndex(
+    hit.layer = rowLayer(
       (mousePos.y
         - top
         - HDRSIZE
@@ -2105,7 +2196,7 @@ Timeline::Hit Timeline::hitTestCel(const gfx::Point& mousePos)
   gfx::Point scroll = viewScroll();
   int top = topHeight();
 
-  hit.layer = lastLayer() - LayerIndex(
+  hit.layer = rowLayer(
     (mousePos.y
      - top
      - HDRSIZE
@@ -2290,7 +2381,7 @@ void Timeline::showCel(LayerIndex layer, frame_t frame)
 
   gfx::Rect celBounds(
     viewport.x + FRMSIZE*frame - scroll.x,
-    viewport.y + LAYSIZE*(lastLayer() - layer) - scroll.y,
+    viewport.y + LAYSIZE*layerRow(layer) - scroll.y,
     FRMSIZE, LAYSIZE);
 
   // Here we use <= instead of < to avoid jumping between this
@@ -2331,7 +2422,7 @@ gfx::Size Timeline::getScrollableSize() const
   if (m_sprite) {
     return gfx::Size(
       m_sprite->totalFrames() * FRMSIZE + bounds().w/2,
-      m_layers.size() * LAYSIZE + bounds().h/2);
+      rowsCount() * LAYSIZE + bounds().h/2);
   }
   else
     return gfx::Size(0, 0);
@@ -2354,7 +2445,7 @@ gfx::Point Timeline::getMaxScrollablePos() const
 bool Timeline::allLayersVisible()
 {
   for (size_t i=0; i<m_layers.size(); i++)
-    if (!m_layers[i]->isVisible())
+    if (!m_layers[i]->hasFlags(LayerFlags::Visible))
       return false;
 
   return true;
@@ -2363,7 +2454,7 @@ bool Timeline::allLayersVisible()
 bool Timeline::allLayersInvisible()
 {
   for (size_t i=0; i<m_layers.size(); i++)
-    if (m_layers[i]->isVisible())
+    if (m_layers[i]->hasFlags(LayerFlags::Visible))
       return false;
 
   return true;
@@ -2372,7 +2463,7 @@ bool Timeline::allLayersInvisible()
 bool Timeline::allLayersLocked()
 {
   for (size_t i=0; i<m_layers.size(); i++)
-    if (m_layers[i]->isEditable())
+    if (m_layers[i]->hasFlags(LayerFlags::Editable))
       return false;
 
   return true;
@@ -2381,7 +2472,7 @@ bool Timeline::allLayersLocked()
 bool Timeline::allLayersUnlocked()
 {
   for (size_t i=0; i<m_layers.size(); i++)
-    if (!m_layers[i]->isEditable())
+    if (!m_layers[i]->hasFlags(LayerFlags::Editable))
       return false;
 
   return true;
@@ -2435,6 +2526,30 @@ bool Timeline::isFrameActive(frame_t frame) const
 void Timeline::dropRange(DropOp op)
 {
   bool copy = (op == Timeline::kCopy);
+
+  // With groups each layer may enter or leave one of them
+  if (m_range.type() == Range::kLayers && !copy && layer_hook && m_dropRange.enabled()) {
+    bool groups = false;
+    for (Layer* l : m_layers) if (l->isGroup()) groups = true;
+    if (groups) {
+      std::vector<ObjectId> ids;
+      for (LayerIndex i=m_range.layerBegin(); i<=m_range.layerEnd(); ++i) ids.push_back(m_layers[i]->id());
+      ObjectId target = m_layers[m_dropRange.layerBegin()]->id();
+      auto find = [this](ObjectId id) {
+        const LayerList& l = m_sprite->folder()->getLayersList();
+        for (size_t i=0; i<l.size(); ++i) if (l[i]->id() == id) return int(i);
+        return -1;
+      };
+      m_range.disableRange();
+      m_dropRange.disableRange();
+      if (find(ids[0]) < find(target)) std::reverse(ids.begin(), ids.end());
+      for (ObjectId id : ids)
+        layer_hook("leva", find(id), find(target));
+      regenerateLayers();
+      invalidate();
+      return;
+    }
+  }
   Range newFromRange;
   DocumentRangePlace place = kDocumentRangeAfter;
 

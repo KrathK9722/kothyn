@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -38,6 +39,9 @@
 #include "ui/ui.h"
 
 #include "import_sprite_sheet.xml.h"
+
+#include "app/commands/params.h"
+#include <cstdlib>
 
 namespace app {
 
@@ -293,7 +297,13 @@ public:
   Command* clone() const override { return new ImportSpriteSheetCommand(*this); }
 
 protected:
+  void onLoadParams(const Params& params) override {
+    m_params = params;
+  }
   virtual void onExecute(Context* context) override;
+
+private:
+  Params m_params;              // with "width", it doesn't open the window
 };
 
 ImportSpriteSheetCommand::ImportSpriteSheetCommand()
@@ -305,17 +315,37 @@ ImportSpriteSheetCommand::ImportSpriteSheetCommand()
 
 void ImportSpriteSheetCommand::onExecute(Context* context)
 {
-  ImportSpriteSheetWindow window(context);
+  Document* document = nullptr;
+  DocumentPreferences* docPref = nullptr;
+  gfx::Rect frameBounds;
+  bool partialTiles = false;
+  bool skipEmpty = false;
+  auto sheetType = app::SpriteSheetType::Rows;
+  auto number = [this](const char* name) { return std::atoi(m_params.get(name).c_str()); };
 
-  window.openWindowInForeground();
-  if (!window.ok())
-    return;
+  if (number("width") > 0 && number("height") > 0) {
+    document = context->activeDocument();
+    if (!document)
+      return;
+    docPref = &Preferences::instance().document(document);
+    frameBounds = gfx::Rect(number("x"), number("y"), number("width"), number("height"));
+    skipEmpty = number("skipEmpty") != 0;
+    if (number("columns"))
+      sheetType = app::SpriteSheetType::Columns;
+  }
+  else {
+    ImportSpriteSheetWindow window(context);
 
-  Document* document = window.document();
-  DocumentPreferences* docPref = window.docPref();
-  gfx::Rect frameBounds = window.frameBounds();
-  bool partialTiles = window.partialTilesValue();
-  auto sheetType = window.sheetTypeValue();
+    window.openWindowInForeground();
+    if (!window.ok())
+      return;
+
+    document = window.document();
+    docPref = window.docPref();
+    frameBounds = window.frameBounds();
+    partialTiles = window.partialTilesValue();
+    sheetType = window.sheetTypeValue();
+  }
 
   ASSERT(document);
   if (!document)
@@ -375,6 +405,19 @@ void ImportSpriteSheetCommand::onExecute(Context* context)
       render.renderSprite(
         resultImage.get(), sprite, currentFrame,
         gfx::Clip(0, 0, tileRect));
+
+      if (skipEmpty) {
+        bool empty = true;
+        for (int v=0; v<resultImage->height() && empty; ++v)
+          for (int u=0; u<resultImage->width(); ++u) {
+            color_t c = resultImage->getPixel(u, v);
+            if (sprite->pixelFormat() == IMAGE_RGB ? rgba_geta(c) != 0:
+                sprite->pixelFormat() == IMAGE_GRAYSCALE ? graya_geta(c) != 0:
+                c != sprite->transparentColor()) { empty = false; break; }
+          }
+        if (empty)
+          continue;
+      }
 
       animation.push_back(resultImage);
     }

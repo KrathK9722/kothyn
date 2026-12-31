@@ -23,10 +23,12 @@
 #include "app/cmd/set_frame_tag_range.h"
 #include "app/cmd/set_layer_blend_mode.h"
 #include "app/cmd/set_layer_name.h"
+#include "app/cmd/set_cel_opacity.h"
 #include "app/cmd/set_layer_opacity.h"
 #include "app/document_api.h"
 #include "app/modules/gui.h"
 #include "app/transaction.h"
+#include "app/tiles.h"
 #include "doc/frame_tag.h"
 #include "doc/image.h"
 #include "app/file/file.h"
@@ -101,6 +103,11 @@ static std::string limpo(std::string s) {      // tira o & dos atalhos
   }
   return o;
 }
+// Qualquer zoom inteiro, e não só os da lista do motor, que pula de 8 para 12 e para 16.
+static render::Zoom zoomExato(double k) {
+  if (k >= 1) return render::Zoom(std::max(1, std::min(64, int(std::floor(k + .5)))), 1);
+  return render::Zoom(1, std::max(1, std::min(32, int(std::floor(1 / std::max(k, .01) + .5)))));
+}
 static void depois(std::function<void()> f) {
   shell_wake(90);
   TaskManager::instance().delayed(std::move(f));
@@ -172,9 +179,16 @@ static ui::MenuItem* acha(ui::Widget* menu, const std::string& caminho) {
   return nullptr;
 }
 
+static bool acaoCamada(const std::string& q, int a, int b, const std::string& t);
+static bool acaoBloco(const std::string& q, int a, int b, const std::string& t);
+static bool acaoFatia(const std::string& q, int a, int b, const std::string& t);
+
 extern "C" {
 
-EMSCRIPTEN_KEEPALIVE int ponte_pronto() { return pronto(); }
+EMSCRIPTEN_KEEPALIVE int ponte_pronto() {
+  if (!app::layer_hook) app::layer_hook = [](const char* q, int a, int b) { return acaoCamada(q, a, b, ""); };
+  return pronto();
+}
 
 EMSCRIPTEN_KEEPALIVE const char* ponte_menu(const char* id) {
   auto m = pronto() ? AppMenus::instance()->getById<ui::Menu>(id) : nullptr;
@@ -275,7 +289,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_vista(int x, int y, int dx, int dy, double escal
   auto v = ui::View::getView(e);
   if (dx || dy) e->setEditorScroll(v->viewScroll() - gfx::Point(dx, dy));
   if (escala > 0) {
-    auto z = render::Zoom::fromScale(escala);
+    auto z = zoomExato(escala);
     if (z != e->zoom()) e->setZoomAndCenterInMouse(z, gfx::Point(x, y), Editor::ZoomBehavior::MOUSE);
   }
   shell_wake(30);
@@ -301,8 +315,8 @@ EMSCRIPTEN_KEEPALIVE void ponte_encaixa() {     // o desenho inteiro na tela
   auto vp = ui::View::getView(e)->viewportBounds();
   double ex = double(vp.w) / e->sprite()->width(), ey = double(vp.h) / e->sprite()->height();
   double k = std::min(ex, ey) * 0.94;
-  if (k >= 1) k = std::floor(k);
-  e->setZoom(render::Zoom::fromScale(k));
+  if (k >= 1) k = std::floor(k); else k = 1 / std::ceil(1 / k);
+  e->setZoom(zoomExato(k));
   e->updateEditor();
   e->setDefaultScroll();
   e->invalidate();
@@ -431,6 +445,7 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
         o += ",\"camada\":"; aspas(o, e->layer()->name());
         n("visivel", e->layer()->isVisible());
         n("editavel", e->layer()->isEditable());
+        n("tipo", int(e->layer()->kind())); n("refe", e->layer()->isReference());
       }
     }
     auto& dp = Preferences::instance().document(doc);
@@ -514,6 +529,20 @@ EMSCRIPTEN_KEEPALIVE int ponte_janela(int altura) {
   }
   return maior;
 }
+// Fecha a janela solta que estiver por cima. Devolve 0 se não havia nenhuma.
+EMSCRIPTEN_KEEPALIVE int ponte_fecha_solta() {
+  if (!pronto()) return 0;
+  ui::Window* w = nullptr;
+  for (auto c : ui::Manager::getDefault()->children())
+    if (auto x = dynamic_cast<ui::Window*>(c))
+      if (x != App::instance()->mainWindow() && x->isVisible() && x != App::instance()->mainWindow()->getPreviewEditor() && x->sizeHint().h > 8 && x->hasText()) { w = x; break; }
+  if (!w) return 0;
+  auto id = w;
+  depois([id] {
+    for (auto c : ui::Manager::getDefault()->children()) if (c == id) { id->closeWindow(nullptr); return; }
+  });
+  return 1;
+}
 // Traz para dentro da tela a janela que ficou com uma parte de fora.
 EMSCRIPTEN_KEEPALIVE void ponte_ajeita() {
   depois([] {
@@ -561,13 +590,17 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
   std::string o = "{\"cam\":[";
   std::vector<doc::Layer*> v;
   s->getLayersList(v);
+  auto niveis = doc::layer_levels(s->folder()->getLayersList());
+  std::string zs;
   int at = -1;
   for (size_t i = 0; i < v.size(); ++i) {
     auto l = v[i];
     if (l == e->layer()) at = int(i);
     if (i) o += ',';
     o += "{\"n\":"; aspas(o, l->name());
-    o += ",\"v\":" + std::to_string(int(l->isVisible())) + ",\"e\":" + std::to_string(int(l->isEditable())) +
+    o += ",\"v\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Visible))) + ",\"e\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Editable))) +
+         ",\"k\":" + std::to_string(int(l->kind())) + ",\"l\":" + std::to_string(niveis[i]) + ",\"some\":" + std::to_string(int(!l->isVisible())) +
+         ",\"fe\":" + std::to_string(int(l->hasFlags(doc::LayerFlags::Collapsed))) + ",\"r\":" + std::to_string(int(l->isReference())) + ",\"ts\":" + std::to_string(l->tileset()) +
          ",\"f\":" + std::to_string(int(l->isBackground()));
     if (auto im = dynamic_cast<doc::LayerImage*>(l))
       o += ",\"o\":" + std::to_string(im->opacity()) + ",\"b\":" + std::to_string(int(im->blendMode()));
@@ -576,12 +609,13 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
       if (f) o += ',';
       auto c = l->isImage() ? l->cel(f) : nullptr;
       if (!c || !c->image()) { o += '0'; continue; }
+      if (int z = c->data()->zIndex()) zs += (zs.empty() ? "\"" : ",\"") + std::to_string(i) + "_" + std::to_string(f) + "\":" + std::to_string(z);
       unsigned h = c->image()->id() * 2654435761u ^ c->image()->version() * 40503u ^ unsigned(c->x() * 7919 + c->y() * 104729);
       o += std::to_string((h & 0x3fffffff) + 1);
     }
     o += "]}";
   }
-  o += "],\"ms\":[";
+  o += "],\"zs\":{" + zs + "},\"ms\":[";
   for (doc::frame_t f = 0; f < s->totalFrames(); ++f) {
     if (f) o += ',';
     o += std::to_string(s->frameDuration(f));
@@ -591,9 +625,9 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
   for (auto t : s->frameTags()) {
     if (!p) o += ',';
     p = false;
-    char b[120];
-    snprintf(b, sizeof b, "{\"id\":%d,\"a\":%d,\"z\":%d,\"d\":%d,\"cor\":\"#%02x%02x%02x\",\"n\":", int(t->id()), int(t->fromFrame()), int(t->toFrame()),
-             int(t->aniDir()), doc::rgba_getr(t->color()), doc::rgba_getg(t->color()), doc::rgba_getb(t->color()));
+    char b[160];
+    snprintf(b, sizeof b, "{\"id\":%d,\"a\":%d,\"z\":%d,\"d\":%d,\"rp\":%d,\"cor\":\"#%02x%02x%02x\",\"n\":", int(t->id()), int(t->fromFrame()), int(t->toFrame()),
+             int(t->aniDir()), t->repeat(), doc::rgba_getr(t->color()), doc::rgba_getg(t->color()), doc::rgba_getb(t->color()));
     o += b; aspas(o, t->name()); o += '}';
   }
   auto& os = Preferences::instance().document(doc).onionskin;
@@ -602,6 +636,16 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_quadros() {
        ",\"passo\":" + std::to_string(os.opacityStep()) + ",\"tom\":" + std::to_string(int(os.type())) + ",\"so\":" + std::to_string(int(os.currentLayer())) +
        ",\"frente\":" + std::to_string(int(os.position())) + "}}";
   return da(o);
+}
+// O cel atual: [x, y, largura, altura, opacidade], ou null.
+EMSCRIPTEN_KEEPALIVE const char* ponte_cel() {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  auto l = e ? e->layer() : nullptr;
+  auto c = l ? l->cel(e->frame()) : nullptr;
+  if (!c || !c->image()) return da("null");
+  char b[96];
+  snprintf(b, sizeof b, "[%d,%d,%d,%d,%d]", c->x(), c->y(), c->image()->width(), c->image()->height(), c->opacity());
+  return da(b);
 }
 // Miniatura RGBA de um pedaço da animação, no tamanho pedido. Devolve onde ela está na memória.
 EMSCRIPTEN_KEEPALIVE uint8_t* ponte_mini(int cam, int quadro, int w, int h) {
@@ -662,6 +706,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_faz(const char* qual, int a, int b, const char* 
       update_screen_for_document(d);
       return;
     }
+    if (acaoBloco(q, a, b, t) || acaoFatia(q, a, b, t) || acaoCamada(q, a, b, t)) { update_screen_for_document(d); return; }
     try {
       ContextWriter w(ctx, 500);
       Transaction tr(ctx, "Camadas e quadros", ModifyDocument);
@@ -675,17 +720,12 @@ EMSCRIPTEN_KEEPALIVE void ponte_faz(const char* qual, int a, int b, const char* 
         if (e->layer() == l) e->setLayer(n);
         api.removeLayer(l);
       }
-      else if (q == "leva" && l && l->isMovable() && a != b) {      // põe a camada no lugar b
-        auto z = s->indexToLayer(doc::LayerIndex(b));
-        if (!z) return;
-        if (b > a) api.restackLayerAfter(l, z);
-        else if (z->isBackground()) { if (a - b > 1) api.restackLayerAfter(l, z); }
-        else api.restackLayerBefore(l, z);
-      }
       else if (q == "ms" && a < s->totalFrames()) api.setFrameDuration(s, a, std::max(1, std::min(65535, b)));
       else if (q == "msTodos") api.setFrameRangeDuration(s, 0, s->lastFrame(), std::max(1, std::min(65535, b)));
       else if (q == "levaQ" && a != b) { api.moveFrame(s, a, b > a ? b + 1 : b); }
       else if (q == "tiraQ" && s->totalFrames() > 1) api.removeFrame(s, a);
+      else if (q == "celOp" && im && im->cel(a < 0 ? 0 : e->frame())) tr.execute(new cmd::SetCelOpacity(im->cel(e->frame()), std::max(0, std::min(255, b))));
+      else if (q == "celPos" && im && im->cel(e->frame())) { auto c = im->cel(e->frame()); int x = 0, y = 0; sscanf(t.c_str(), "%d,%d", &x, &y); api.setCelPosition(s, c, x, y); }
       else if (q == "limpa" && im) api.clearCel(im, b);
       else if (q == "tagNova") {
         auto g = new doc::FrameTag(std::min(a, b), std::max(a, b));
@@ -693,11 +733,25 @@ EMSCRIPTEN_KEEPALIVE void ponte_faz(const char* qual, int a, int b, const char* 
         g->setColor(doc::rgba(0x7f, 0xa9, 0xbd, 255));
         tr.execute(new cmd::AddFrameTag(s, g));
       }
-      else if (q == "tagTira" || q == "tagNome" || q == "tagDir" || q == "tagDe" || q == "tagAte") {
+      else if (q == "tagTira" || q == "tagNome" || q == "tagDir" || q == "tagDe" || q == "tagAte" || q == "tagRep") {
         doc::FrameTag* g = nullptr;
         for (auto x : s->frameTags()) if (int(x->id()) == a) g = x;
         if (!g) return;
         if (q == "tagTira") tr.execute(new cmd::RemoveFrameTag(s, g));
+        else if (q == "tagRep") {
+          // o mesmo valor troca de lugar ao desfazer e refazer
+          class Rep : public app::Cmd {
+          public:
+            Rep(doc::ObjectId i, int n) : id(i), v(n) { }
+          protected:
+            void onExecute() override { if (auto g = doc::get<doc::FrameTag>(id)) { int x = g->repeat(); g->setRepeat(v); v = x; } }
+            void onUndo() override { onExecute(); }
+            void onRedo() override { onExecute(); }
+          private:
+            doc::ObjectId id; int v;
+          };
+          tr.execute(new Rep(g->id(), std::max(0, std::min(65535, b))));
+        }
         else if (q == "tagNome") tr.execute(new cmd::SetFrameTagName(g, t));
         else if (q == "tagDir") tr.execute(new cmd::SetFrameTagAniDir(g, doc::AniDir(b)));
         else {
@@ -772,3 +826,5 @@ EMSCRIPTEN_KEEPALIVE void ponte_escala(int n) {
   Preferences::instance().experimental.uiScale(n);
 }
 }
+
+#include "ponte_extra.h"

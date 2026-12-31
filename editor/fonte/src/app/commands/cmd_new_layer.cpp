@@ -112,8 +112,15 @@ void NewLayerCommand::onExecute(Context* context)
 
     // If "top" parameter is false, create the layer above the active
     // one.
-    if (activeLayer && !m_top)
-      api.restackLayerAfter(layer, activeLayer);
+    if (activeLayer && !m_top) {
+      // On an open group it goes inside, on top of its other layers
+      bool inside = (activeLayer->isGroup() && !activeLayer->hasFlags(LayerFlags::Collapsed));
+      int level = activeLayer->level() + (inside ? 1: 0);
+      Layer* after = (inside ? activeLayer->getPrevious(): activeLayer);
+      layer->setLevel(level);
+      if (after != layer->getPrevious() || !after)
+        api.restackLayerAfter(layer, after);
+    }
 
     transaction.commit();
   }
@@ -136,8 +143,8 @@ static int get_max_layer_num(Layer* layer)
 {
   int max = 0;
 
-  if (std::strncmp(layer->name().c_str(), "Layer ", 6) == 0)
-    max = std::strtol(layer->name().c_str()+6, NULL, 10);
+  if (std::strncmp(layer->name().c_str(), "Camada ", 7) == 0)
+    max = std::strtol(layer->name().c_str()+7, NULL, 10);
 
   if (layer->isFolder()) {
     LayerIterator it = static_cast<LayerFolder*>(layer)->getLayerBegin();

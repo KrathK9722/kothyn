@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -8,6 +9,8 @@
 #pragma once
 
 #include <string>
+
+namespace doc { class Sprite; }
 
 namespace app {
 
@@ -59,6 +62,7 @@ namespace app {
 
     Context* m_ctx;
     DocumentUndo* m_undo;
+    doc::Sprite* m_sprite = nullptr;
     CmdTransaction* m_cmds;
   };
 

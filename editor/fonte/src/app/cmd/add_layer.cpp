@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -16,6 +17,9 @@
 #include "doc/layer.h"
 #include "doc/layer_io.h"
 #include "doc/subobjects_io.h"
+
+#include <algorithm>
+#include <vector>
 
 namespace app {
 namespace cmd {
@@ -66,6 +70,16 @@ void AddLayer::onRedo()
 
 void AddLayer::addLayer(Layer* folder, Layer* newLayer, Layer* afterThis)
 {
+  // A new layer in the middle of a group belongs to that group
+  if (afterThis) {
+    const LayerList& l = static_cast<LayerFolder*>(folder)->getLayersList();
+    std::vector<int> v = layer_levels(l);
+    size_t i = std::find(l.begin(), l.end(), afterThis) - l.begin();
+    if (i+1 < l.size()) {
+      int need = v[i] - (newLayer->isGroup() ? 1: 0);
+      if (newLayer->rawLevel() < need) newLayer->setLevel(need);
+    }
+  }
   static_cast<LayerFolder*>(folder)->addLayer(newLayer);
   static_cast<LayerFolder*>(folder)->stackLayer(newLayer, afterThis);
   folder->incrementVersion();

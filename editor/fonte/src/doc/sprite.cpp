@@ -463,7 +463,7 @@ void Sprite::pickCels(int x, int y, frame_t frame, int opacityThreshold, CelList
 
   for (int i=(int)layers.size()-1; i>=0; --i) {
     Layer* layer = layers[i];
-    if (!layer->isImage() || !layer->isVisible())
+    if (!layer->isImage() || !layer->isVisible() || layer->isReference())
       continue;
 
     auto cel = layer->cel(frame);

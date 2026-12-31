@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016  David Capello
 // LibreSprite | Copyright (C) 2021-2026  LibreSprite contributors
 //
@@ -471,6 +472,7 @@ void Editor::drawOneSpriteUnclippedRect(ui::Graphics* g, const gfx::Rect& sprite
     rendered.reset(Image::create(IMAGE_RGB, rc.w, rc.h, m_renderBuffer));
     m_renderEngine.setupBackground(m_document, rendered->pixelFormat());
     m_renderEngine.disableOnionskin();
+    m_renderEngine.setReferences(true);
 
     if ((m_flags & kShowOnionskin) == kShowOnionskin) {
       if (m_docPref.onionskin.active()) {
@@ -914,6 +916,10 @@ void Editor::flashCurrentLayer()
 
 gfx::Point Editor::autoScroll(MouseMessage* msg, AutoScroll dir)
 {
+#ifdef __EMSCRIPTEN__
+  // Kothyn: with a finger near the border this was a jump of the camera
+  return msg->position();
+#endif
   // // Hide the brush preview
   // HideBrushPreview hide(editor->brushPreview());
   View* view = View::getView(this);

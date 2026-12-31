@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2015 David Capello
 //
@@ -19,18 +20,23 @@ namespace doc {
 
     size_t size() const { return m_text.size(); }
     bool isEmpty() const {
-      return m_text.empty() && !doc::rgba_geta(m_color);
+      return m_text.empty() && !doc::rgba_geta(m_color) && m_props.empty();
     }
 
     const std::string& text() const { return m_text; }
     color_t color() const { return m_color; }
+
+    // Properties (.aseprite 1.3), kept as they came
+    const std::string& props() const { return m_props; }
+    void setProps(const std::string& p) { m_props = p; }
 
     void setText(const std::string& text) { m_text = text; }
     void setColor(color_t color) { m_color = color; }
 
     bool operator==(const UserData& other) const {
       return (m_text == other.m_text &&
-              m_color == other.m_color);
+              m_color == other.m_color &&
+              m_props == other.m_props);
     }
 
     bool operator!=(const UserData& other) const {
@@ -40,6 +46,7 @@ namespace doc {
   private:
     std::string m_text;
     color_t m_color;
+    std::string m_props;
   };
 
 } // namespace doc

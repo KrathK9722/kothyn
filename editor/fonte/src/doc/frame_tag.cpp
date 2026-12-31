@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -34,6 +35,8 @@ FrameTag::FrameTag(const FrameTag& other)
   , m_color(other.m_color)
   , m_name(other.m_name)
   , m_aniDir(other.m_aniDir)
+  , m_repeat(other.m_repeat)
+  , m_data(other.m_data)
 {
 }
 
@@ -74,7 +77,8 @@ void FrameTag::setAniDir(AniDir aniDir)
 {
   ASSERT(m_aniDir == AniDir::FORWARD ||
          m_aniDir == AniDir::REVERSE ||
-         m_aniDir == AniDir::PING_PONG);
+         m_aniDir == AniDir::PING_PONG ||
+         m_aniDir == AniDir::PING_PONG_REVERSE);
 
   m_aniDir = aniDir;
 }

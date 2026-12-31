@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite Document Library
 // Copyright (c) 2001-2016 David Capello
 //
@@ -645,6 +646,39 @@ color_t graya_blender_exclusion(color_t backdrop, color_t src, int opacity)
 }
 
 //////////////////////////////////////////////////////////////////////
+// addition, subtract, divide
+
+static inline int blend_divide(int b, int s) {
+  return b == 0 ? 0: b >= s ? 255: (b*255+s/2)/s;
+}
+
+#define KORITE_BLEND(NAME, EXPR)                                        \
+color_t rgba_blender_##NAME(color_t backdrop, color_t src, int opacity) \
+{                                                                       \
+  if (!(backdrop & rgba_a_mask))                                        \
+    return rgba_blender_normal(backdrop, src, opacity);                 \
+  auto f = [](int b, int s) -> int { return EXPR; };                    \
+  int r = f(rgba_getr(backdrop), rgba_getr(src));                       \
+  int g = f(rgba_getg(backdrop), rgba_getg(src));                       \
+  int b = f(rgba_getb(backdrop), rgba_getb(src));                       \
+  src = rgba(r, g, b, 0) | (src & rgba_a_mask);                         \
+  return rgba_blender_normal(backdrop, src, opacity);                   \
+}                                                                       \
+color_t graya_blender_##NAME(color_t backdrop, color_t src, int opacity)\
+{                                                                       \
+  if (!(backdrop & graya_a_mask))                                       \
+    return graya_blender_normal(backdrop, src, opacity);                \
+  auto f = [](int b, int s) -> int { return EXPR; };                    \
+  int v = f(graya_getv(backdrop), graya_getv(src));                     \
+  src = graya(v, 0) | (src & graya_a_mask);                             \
+  return graya_blender_normal(backdrop, src, opacity);                  \
+}
+
+KORITE_BLEND(addition, MIN(b+s, 255))
+KORITE_BLEND(subtract, MAX(b-s, 0))
+KORITE_BLEND(divide, blend_divide(b, s))
+
+//////////////////////////////////////////////////////////////////////
 // indexed
 
 color_t indexed_blender_src(color_t dst, color_t src, int opacity)
@@ -680,6 +714,9 @@ BlendFunc get_rgba_blender(BlendMode blendmode)
     case BlendMode::HSL_SATURATION: return rgba_blender_hsl_saturation;
     case BlendMode::HSL_COLOR:      return rgba_blender_hsl_color;
     case BlendMode::HSL_LUMINOSITY: return rgba_blender_hsl_luminosity;
+    case BlendMode::ADDITION: return rgba_blender_addition;
+    case BlendMode::SUBTRACT: return rgba_blender_subtract;
+    case BlendMode::DIVIDE: return rgba_blender_divide;
   }
   ASSERT(false);
   return rgba_blender_src;
@@ -710,6 +747,9 @@ BlendFunc get_graya_blender(BlendMode blendmode)
     case BlendMode::HSL_SATURATION: return graya_blender_normal;
     case BlendMode::HSL_COLOR:      return graya_blender_normal;
     case BlendMode::HSL_LUMINOSITY: return graya_blender_normal;
+    case BlendMode::ADDITION: return graya_blender_addition;
+    case BlendMode::SUBTRACT: return graya_blender_subtract;
+    case BlendMode::DIVIDE: return graya_blender_divide;
   }
   ASSERT(false);
   return graya_blender_src;

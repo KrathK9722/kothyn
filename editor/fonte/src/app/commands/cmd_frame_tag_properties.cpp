@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -24,6 +25,8 @@
 #include "doc/anidir.h"
 #include "doc/frame_tag.h"
 #include "doc/sprite.h"
+
+#include "app/tiles.h"
 
 namespace app {
 
@@ -83,6 +86,9 @@ void FrameTagPropertiesCommand::onExecute(Context* context)
     foundTag = sprite->frameTags().innerTag(frame);
 
   if (!foundTag)
+    return;
+
+  if (shell_window("etiqueta", int(foundTag->id())))
     return;
 
   FrameTagWindow window(sprite, foundTag);

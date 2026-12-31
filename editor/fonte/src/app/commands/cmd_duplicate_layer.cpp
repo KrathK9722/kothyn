@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -22,6 +23,8 @@
 #include "doc/layer.h"
 #include "doc/sprite.h"
 #include "ui/ui.h"
+
+#include "app/tiles.h"
 
 namespace app {
 
@@ -51,6 +54,14 @@ bool DuplicateLayerCommand::onEnabled(Context* context)
 
 void DuplicateLayerCommand::onExecute(Context* context)
 {
+  {
+    const Site site = context->activeSite();
+    if (site.layer() && (site.layer()->isGroup() || site.layer()->group()) && layer_hook) {
+      layer_hook("duplica", int(site.sprite()->layerToIndex(site.layer())), 0);
+      return;
+    }
+  }
+
   ContextWriter writer(context);
   Document* document = writer.document();
 

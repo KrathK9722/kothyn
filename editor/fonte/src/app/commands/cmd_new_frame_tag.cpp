@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -20,6 +21,8 @@
 #include "doc/frame_tag.h"
 
 #include <stdexcept>
+
+#include "app/tiles.h"
 
 namespace app {
 
@@ -50,6 +53,9 @@ bool NewFrameTagCommand::onEnabled(Context* context)
 
 void NewFrameTagCommand::onExecute(Context* context)
 {
+  if (shell_window("etiqueta", 0))
+    return;
+
   const ContextReader reader(context);
   const Sprite* sprite(reader.sprite());
   frame_t from = reader.frame();

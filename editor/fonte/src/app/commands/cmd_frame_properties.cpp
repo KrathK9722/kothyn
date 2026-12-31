@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -21,6 +22,8 @@
 #include "ui/ui.h"
 
 #include "frame_properties.xml.h"
+
+#include "app/tiles.h"
 
 namespace app {
 
@@ -78,6 +81,9 @@ bool FramePropertiesCommand::onEnabled(Context* context)
 
 void FramePropertiesCommand::onExecute(Context* context)
 {
+  if (shell_window("quadro", 0))
+    return;
+
   const ContextReader reader(context);
   const Sprite* sprite = reader.sprite();
 

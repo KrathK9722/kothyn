@@ -1,12 +1,15 @@
 {
- "codigo": 39,
- "nome": "alpha 39",
- "apk": "apk/Kothyn-39.apk",
- "tamanho": 3313896,
- "sha256": "112fd6cbab8041088cf92b045b68dab68e50d97d3781ad0f782329267c9c99e8",
+ "codigo": 40,
+ "nome": "alpha 40",
+ "apk": "apk/Kothyn-40.apk",
+ "tamanho": 3952933,
+ "sha256": "4d060738c52119d0e7f4b36b21459c78597fdd7a84f4bebc6c9962cec90bc63c",
  "novidades": [
-  "Korite com o visual clássico do Aseprite nas cores do Kothyn: botões com relevo, ícones e letra em pixel",
-  "Janelas, filtros e a tela inicial do Korite no mesmo estilo",
-  "Posição e tamanho de tudo iguais aos da versão anterior"
+  "Korite: grupos de camadas, camadas de blocos (tilemap), fatias e imagem de referência",
+  "Exportação para a Godot: animações, blocos, mapas e fatias",
+  "Linha do tempo clássica como padrão, barra de informações e painéis que crescem pela borda",
+  "Câmera e zoom sem travar e sem pular",
+  "Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando",
+  "Corrigido: importar folha de sprites travava, e a tela de carregamento abria no canto"
  ]
 }

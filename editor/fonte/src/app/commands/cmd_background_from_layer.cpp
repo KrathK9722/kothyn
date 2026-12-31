@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -39,6 +40,10 @@ BackgroundFromLayerCommand::BackgroundFromLayerCommand()
 
 bool BackgroundFromLayerCommand::onEnabled(Context* context)
 {
+  const Layer* layer = context->activeSite().layer();
+  if (!layer || layer->isTilemap() || layer->group())
+    return false;
+
   return
     context->checkFlags(ContextFlags::ActiveDocumentIsWritable |
                         ContextFlags::ActiveLayerIsVisible |

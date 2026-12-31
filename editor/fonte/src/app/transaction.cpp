@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -15,6 +16,7 @@
 #include "app/context_access.h"
 #include "app/document.h"
 #include "app/document_undo.h"
+#include "app/tiles.h"
 #include "doc/sprite.h"
 
 namespace app {
@@ -26,6 +28,7 @@ Transaction::Transaction(Context* ctx, const std::string& label, Modification mo
   , m_cmds(NULL)
 {
   m_undo = m_ctx->activeDocument()->undoHistory();
+  m_sprite = m_ctx->activeDocument()->sprite();
   m_cmds = new CmdTransaction(label,
     modification == Modification::ModifyDocument,
     m_undo->savedCounter());
@@ -54,6 +57,10 @@ Transaction::~Transaction()
 void Transaction::commit()
 {
   ASSERT(m_cmds);
+
+  // Tilemaps: updates the tiles of what was drawn
+  if (SpriteSwapRef s = sync_tiles(m_sprite, tile_mode))
+    execute(new cmd::SwapSprite(s));
 
   m_cmds->commit();
   m_undo->add(m_cmds);

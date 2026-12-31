@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -60,7 +61,7 @@ void PlayState::onEnterState(Editor* editor)
     doc::FrameTag* tag = get_animation_tag(
       m_editor->sprite(), m_refFrame);
     if (tag) {
-      frame = (tag->aniDir() == AniDir::REVERSE ?
+      frame = (tag->aniDir() == AniDir::REVERSE || tag->aniDir() == AniDir::PING_PONG_REVERSE ?
                tag->toFrame():
                tag->fromFrame());
     }
@@ -71,7 +72,10 @@ void PlayState::onEnterState(Editor* editor)
   m_toScroll = false;
   m_nextFrameTime = getNextFrameTime();
   m_curFrameTick = base::current_tick();
-  m_pingPongForward = true;
+  {
+    doc::FrameTag* t = (m_editor && m_editor->sprite() ? get_animation_tag(m_editor->sprite(), m_refFrame): nullptr);
+    m_pingPongForward = !(t && t->aniDir() == AniDir::PING_PONG_REVERSE);
+  }
 
   // Maybe we came from ScrollingState and the timer is already
   // running.
@@ -163,6 +167,10 @@ void PlayState::onPlaybackTick()
             break;
           case AniDir::REVERSE:
             atEnd = (frame == tag->fromFrame());
+            break;
+          case AniDir::PING_PONG_REVERSE:
+            atEnd = (m_pingPongForward &&
+                     frame == tag->toFrame());
             break;
           case AniDir::PING_PONG:
             atEnd = (!m_pingPongForward &&
