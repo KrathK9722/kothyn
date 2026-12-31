@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016  David Capello
 // LibreSprite | Copyright (C)      2021  LibreSprite contributors
 //
@@ -11,6 +12,7 @@
 
 #include "app/app.h"
 #include "app/commands/command.h"
+#include "app/commands/params.h"
 #include "app/console.h"
 #include "app/context.h"
 #include "app/file_selector.h"
@@ -42,8 +44,14 @@ public:
   Command* clone() const override { return new PasteTextCommand(*this); }
 
 protected:
+  void onLoadParams(const Params& params) override { m_params = params; }
   bool onEnabled(Context* ctx) override;
   void onExecute(Context* ctx) override;
+
+private:
+  void paste(Editor* editor, const std::string& faceName, int size,
+             const std::string& text, const app::Color& appColor, bool antialias);
+  Params m_params;              // with "text", it doesn't open the window
 };
 
 PasteTextCommand::PasteTextCommand()
@@ -170,6 +178,13 @@ void PasteTextCommand::onExecute(Context* ctx)
     return;
 
   Preferences& pref = Preferences::instance();
+  if (m_params.has_param("text")) {
+    paste(editor, m_params.get("face"),
+          MID(1, m_params.get_as<int>("size"), 999), m_params.get("text"),
+          pref.colorBar.fgColor(), m_params.get("antialias") == "1");
+    return;
+  }
+
   PasteTextWindow window(pref.textTool.fontFace(),
                          pref.textTool.fontSize(),
                          pref.textTool.antialias(),
@@ -191,9 +206,15 @@ void PasteTextCommand::onExecute(Context* ctx)
   pref.textTool.fontSize(size);
   pref.textTool.antialias(antialias);
 
+  paste(editor, faceName, size, window.userText()->text(),
+        window.fontColor()->getColor(), antialias);
+}
+
+void PasteTextCommand::paste(Editor* editor, const std::string& faceName, int size,
+                             const std::string& text, const app::Color& appColor,
+                             bool antialias)
+{
   try {
-    std::string text = window.userText()->text();
-    app::Color appColor = window.fontColor()->getColor();
     doc::color_t color = doc::rgba(appColor.getRed(),
                                    appColor.getGreen(),
                                    appColor.getBlue(),

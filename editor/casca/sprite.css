@@ -170,3 +170,4 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:calc(var(--u)*7);h
 #voo{position:absolute;overflow:hidden;background:var(--fundo);pointer-events:none}#voo canvas{position:absolute;left:0;top:0;transform-origin:0 0;image-rendering:pixelated;background:repeating-conic-gradient(#808080 0 25%,#c0c0c0 0 50%) 0 0/32px 32px;will-change:transform}
 #info{grid-area:info;display:flex;align-items:center;gap:calc(var(--u)*6);height:calc(var(--u)*11);padding:0 calc(var(--u)*3);background:var(--g0);border-top:calc(var(--u)*.6) solid var(--pr);overflow:hidden;white-space:nowrap;font-size:calc(var(--u1)*8);line-height:1;color:var(--t)}
 #info span{display:flex;align-items:center;gap:calc(var(--u)*2);flex:none}#info .fim{margin-left:auto}#info .px{zoom:.8}#info u{width:calc(var(--u)*8);height:calc(var(--u)*7);border:1px solid var(--pr)}
+.rgf.nu .bus{width:calc(var(--u)*34);flex:none;text-align:center;padding:0}

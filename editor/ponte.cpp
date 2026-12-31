@@ -247,15 +247,24 @@ EMSCRIPTEN_KEEPALIVE void ponte_roda(int x, int y, int dx, int dy) {
   she::queue_event(e);
   EM_ASM({ if (Module.acorda) Module.acorda(); });
 }
+static void ponte_tecla_vai(bool desce, int scancode, int letra, int mod) {
+  she::Event e;
+  e.setType(desce ? she::Event::KeyDown : she::Event::KeyUp);
+  e.setScancode((she::KeyScancode)scancode);
+  e.setModifiers((she::KeyModifiers)mod);
+  e.setUnicodeChar(letra);
+  she::queue_event(e);
+}
+static void ponte_solta_enter(void*) {
+  ponte_tecla_vai(false, she::kKeyEnter, 13, 0);
+  shell_wake(30);
+  EM_ASM({ if (Module.acorda) Module.acorda(); });
+}
 EMSCRIPTEN_KEEPALIVE void ponte_tecla(int scancode, int letra, int mod) {
-  for (auto t : { she::Event::KeyDown, she::Event::KeyUp }) {
-    she::Event e;
-    e.setType(t);
-    e.setScancode((she::KeyScancode)scancode);
-    e.setModifiers((she::KeyModifiers)mod);
-    e.setUnicodeChar(letra);
-    she::queue_event(e);
-  }
+  ponte_tecla_vai(true, scancode, letra, mod);
+  // Enter passa o foco para o botão principal; soltar no mesmo instante ainda iria para o campo.
+  if (scancode == she::kKeyEnter) emscripten_async_call(ponte_solta_enter, nullptr, 70);
+  else ponte_tecla_vai(false, scancode, letra, mod);
   shell_wake(30);
   EM_ASM({ if (Module.acorda) Module.acorda(); });
 }

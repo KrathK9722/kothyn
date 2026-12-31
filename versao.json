@@ -1,15 +1,14 @@
 {
- "codigo": 41,
- "nome": "alpha 41",
- "apk": "apk/Kothyn-41.apk",
- "tamanho": 3952933,
- "sha256": "66a7520285378d63d27c1570f874c76acf771da35efaf469447dba5d436988e4",
+ "codigo": 42,
+ "nome": "alpha 42",
+ "apk": "apk/Kothyn-42.apk",
+ "tamanho": 3957029,
+ "sha256": "53905417d227f61a7ea9b24eda3c8e2792cea6862eec21f17ecad4fe83681d4d",
  "novidades": [
-  "Korite: grupos de camadas, camadas de blocos (tilemap), fatias e imagem de referência",
-  "Exportação para a Godot: animações, blocos, mapas e fatias",
-  "Linha do tempo clássica como padrão, com miniaturas que ligam e desligam, e barra de informações",
-  "Câmera e zoom sem pulos, e painéis que crescem pela borda",
-  "Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando; ícone novo do Korite",
-  "Corrigido: tela que parava de atualizar, importar folha travado e carregamento no canto"
+  "Corrigido: campos do Korite que não aceitavam digitação, como em Cortar a folha",
+  "Cortar a folha sugere o tamanho certo em fileiras de quadros que não são quadrados",
+  "Tela nova para escrever no desenho, com fonte pixelada ou fonte do celular",
+  "Tamanho e posição de fatias, etiquetas e cels agora podem ser digitados",
+  "Paletas e fontes do celular abrem, e Enter confirma as janelas"
  ]
 }
