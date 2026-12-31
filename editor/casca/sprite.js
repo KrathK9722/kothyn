@@ -45,7 +45,7 @@ let tDica;function dica(t,ms){const d=$('#dica');d.textContent=t;d.classList.add
 let FOLHA=null;
 function folha(tit,monta,volta){fechaFolha(true);const f=$('#folha'),d=E('div','in');d.setAttribute('role','dialog');d.setAttribute('aria-label',tit);
  const h=E('header',volta?'v':'',(volta?'<button class="ib" aria-label="Voltar">'+ic('volta')+'</button>':'')+'<h2>'+esc(tit)+'</h2><button class="ib" aria-label="Fechar">'+ic('window_close_button_normal')+'</button>');
- if(volta)h.firstChild.onclick=volta;h.lastChild.onclick=()=>fechaFolha();d.append(h);monta(d);f.replaceChildren(d);f.hidden=false;f.onclick=e=>{if(e.target===f)fechaFolha()};FOLHA={fim:null};return d}
+ if(volta)h.firstChild.onclick=volta;h.lastChild.onclick=()=>fechaFolha();d.append(h);monta(d);tamJ(d);f.replaceChildren(d);f.hidden=false;f.onclick=e=>{if(e.target===f)fechaFolha()};FOLHA={fim:null};return d}
 function fechaFolha(mudo){const f=$('#folha');if(f.hidden)return;f.hidden=true;f.replaceChildren();const x=FOLHA;FOLHA=null;if(x&&x.fim)x.fim(null);if(!mudo)olha()}
 const rol=(d,...x)=>{const r=E('div','rol');r.append(...x);d.append(r);return r};
 function li(t,sub,fn,o={}){const b=E('button','li',(o.i?'<span class="vz">'+ic(o.i)+'</span>':'')+'<span class="x">'+esc(t)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>'+(o.ck?ic('certo'):o.sub?ic('seta'):''));if(o.off)b.disabled=true;if(o.ck)b.setAttribute('aria-checked','true');b.onclick=fn;return b}
@@ -61,7 +61,7 @@ const ACT={fecha(){sair()},novo(){novoD()},async abrir(){try{const r=await PAI.e
 window.MORTO=()=>!!falhou;
 window.TEM=ref=>{const i=Object.keys(D).find(k=>D[k].ref===ref);if(!i)return false;vai(+i);return true};
 window.ABRE=a=>{if(falhou||!FER.length)return;if(a&&a.bytes)poe(a);else if(a&&ACT[a.faz])ACT[a.faz]();else if(!S.docs)inicio()};
-window.DORME=async v=>{if(v){fechaFolha(true);fechaSolto();await rascunho();guardaAjustes();Module.dorme=true}else{Module.dorme=false;if(Module.acorda)Module.acorda();mede();ult='';olha()}};
+window.DORME=async v=>{if(v){fechaFolha(true);fechaSolto();await rascunho();await gravaG();guardaAjustes();Module.dorme=true}else{Module.dorme=false;if(Module.acorda)Module.acorda();mede();ult='';olha()}};
 let nDoc=0;
 async function espDoc(antes,ms){ESPERA_=true;for(let i=0;i<ms/50;i++){await dorme(50);S=J('estado');if(S.docs>antes||S.id&&!D[S.id])return true}return false}
 async function poe(a){try{let nome=a.nome.replace(/[\/\\]/g,'_'),b=new Uint8Array(a.bytes),ext=tipoDe(nome),conv='';
@@ -224,12 +224,12 @@ function desce(al,itens){const faz=(c,l,volta)=>{const r=[];if(volta)r.push((()=
  let alt;const poe=(l,v)=>{solto(al,c=>faz(c,l,v))};poe(itens)}
 /* ---------- menus, na ordem do LibreSprite ---------- */
 const FORA=new Set(['Exit','ToggleFullScreen','ToggleTouchbar','AlternateTouchbar','AlternateToolbar','AlternateTimeline','Launch','Share','OpenScriptsFolder','Home','Timeline','CloseAllFiles','DuplicateView','ToggleFullscreen','Refresh']);
-const TROCA={About:()=>sobre(),PasteText:()=>textoF(),CelProperties:()=>celF(),ImportSpriteSheet:()=>S.docs?folha('Importar folha de sprites',d=>rol(d,li('Cortar a imagem aberta','Vira uma animação neste mesmo desenho',()=>{fechaFolha(true);cortaF(false)},{i:'grade'}),li('Escolher outra imagem','Vira um desenho novo',()=>{fechaFolha(true);importaF()},{i:'arq'}))):importaF(),DuplicateLayer:()=>faz('duplica',camAt()),RemoveLayer:()=>faz('tira',camAt()),InvertColor:()=>efeito('inverte'),ReplaceColor:()=>efeito('troca'),NewFile:()=>novoD(),SaveFile:()=>guarda(),OpenFile:()=>ACT.abrir(),CloseFile:()=>fechaAba(S.id)};
+const TROCA={SpriteSize:()=>tamSprite(),CanvasSize:()=>tamTela(),GridSettings:()=>gradeF(),ColorCurve:()=>curvaF(),ConvolutionMatrix:()=>matrizF(),Despeckle:()=>ruidoF(),Options:()=>ajustesK(),About:()=>sobre(),PasteText:()=>textoF(),CelProperties:()=>celF(),ImportSpriteSheet:()=>S.docs?folha('Importar folha de sprites',d=>rol(d,li('Cortar a imagem aberta','Vira uma animação neste mesmo desenho',()=>{fechaFolha(true);cortaF(false)},{i:'grade'}),li('Escolher outra imagem','Vira um desenho novo',()=>{fechaFolha(true);importaF()},{i:'arq'}))):importaF(),DuplicateLayer:()=>faz('duplica',camAt()),RemoveLayer:()=>faz('tira',camAt()),InvertColor:()=>efeito('inverte'),ReplaceColor:()=>efeito('troca'),NewFile:()=>novoD(),SaveFile:()=>guarda(),OpenFile:()=>ACT.abrir(),CloseFile:()=>fechaAba(S.id)};
 function podar(m,cam=''){const o=[];m.forEach((x,i)=>{const c=cam?cam+'.'+i:''+i;if(!x){if(o.length&&o[o.length-1].sep!==1)o.push({sep:1});return}if(x.c&&FORA.has(x.c))return;if(x.s){const s=podar(x.s,c);if(s.length)o.push({t:x.t,s});return}if(!x.c&&!x.on)return;o.push({t:x.t,c:x.c,off:!x.on&&!TROCA[x.c],ck:x.ck,cam:c,f:()=>acao(x.c,c)})});while(o.length&&o[o.length-1].sep)o.pop();return o}
 const semAc=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const plano=(m,t='')=>m.flatMap(x=>x.sep?[]:x.s?plano(x.s,t?t+', '+x.t:x.t):[{...x,de:t}]);
 function acao(c,cam){fechaFolha(true);if(TROCA[c])TROCA[c]();else{P('menu_aciona','main_menu',cam);setTimeout(olha,150)}}
-const MEUS=()=>[{t:'Procurar comando',i:'lupa',f:()=>procura()},{t:'Arrumar a tela',i:'arruma',f:()=>arruma(true)},{t:'Tamanho dos botões',i:'tela',s:[['Pequeno','p'],['Médio','m'],['Grande','g']].map(([t,v])=>({t,ck:(LAY.hud||'p')===v,f:async()=>{LAY.hud=v;await pele();tela();guardaLay();arrumaIni();dica('As janelas de filtro mudam na próxima abertura do Korite',3000);setTimeout(()=>camera(),200)}}))},{t:'Barra de informações',i:'icon_pos',ck:LAY.info!==0,f:()=>{LAY.info=LAY.info===0?1:0;telaK='';tela();guardaLay()}},{t:'Só o desenho',i:'olho',f:()=>foco(true)},{t:'Cursor de precisão',i:'alvo',ck:!!MIRA,f:()=>mira(!MIRA)},{sep:1},{t:'Linha do tempo',i:'tempo',ck:!!TEMPO&&lay().tempo.l!=='x',f:()=>mostraTempo()},{t:'Linha do tempo de toque',i:'cam',ck:!CL(),f:()=>{LAY.tt=CL()?'t':'c';TEMPO=true;LAY.tl=1;guardaLay();tela();setTimeout(()=>camera(),200)}},{t:'Painel completo de cores',i:'cor',ck:!!(PAINEIS&4),f:()=>painel(4)},{sep:1},{t:'Sobre o Korite',i:'arq',f:()=>sobre()}];
+const MEUS=()=>[{t:'Procurar comando',i:'lupa',f:()=>procura()},{t:'Arrumar a tela',i:'arruma',f:()=>arruma(true)},{t:'Tamanho dos botões',i:'tela',s:[['Pequeno','p'],['Médio','m'],['Grande','g']].map(([t,v])=>({t,ck:(LAY.hud||'p')===v,f:async()=>{LAY.hud=v;await pele();tela();guardaLay();arrumaIni();dica('As janelas de filtro mudam na próxima abertura do Korite',3000);setTimeout(()=>camera(),200)}}))},{t:'Barra de informações',i:'icon_pos',ck:LAY.info!==0,f:()=>{LAY.info=LAY.info===0?1:0;telaK='';tela();guardaLay()}},{t:'Só o desenho',i:'olho',f:()=>foco(true)},{t:'Cursor de precisão',i:'alvo',ck:!!MIRA,f:()=>mira(!MIRA)},{sep:1},{t:'Linha do tempo',i:'tempo',ck:!!TEMPO&&lay().tempo.l!=='x',f:()=>mostraTempo()},{t:'Linha do tempo de toque',i:'cam',ck:!CL(),f:()=>{LAY.tt=CL()?'t':'c';TEMPO=true;LAY.tl=1;guardaLay();tela();setTimeout(()=>camera(),200)}},{t:'Painel completo de cores',i:'cor',ck:!!(PAINEIS&4),f:()=>painel(4)},{t:'Botão de atalhos',i:'alvo',ck:!!GE().botao,f:()=>poeG({botao:GE().botao?0:1})},{t:'Alavanca',i:'alav',ck:!!GE().alav,f:()=>poeG({alav:GE().alav?0:1})},{sep:1},{t:'Preferências',i:'engre',f:()=>ajustesK()},{t:'Sobre o Korite',i:'arq',f:()=>sobre()}];
 const CURTO={File:'Arquivo',Edit:'Editar',Selecionar:'Seleção',Visualizar:'Ver',Visualização:'Ver',Exibir:'Ver',View:'Ver'};
 const comE=(l,n)=>EXTRA[n]?[...l,...EXTRA[n]()]:l, menuT=()=>podar(J('menu','main_menu')).map(x=>x.s?{...x,s:comE(x.s,CURTO[x.t]||x.t)}:x);
 let menusK='';
@@ -293,8 +293,8 @@ function camera(){if(!S.docs||!S.id||V||G)return;if(S.janela){if(CAM[S.id])CAM[S
  const x=(a[0]+a[2]/2-L[0])/L[2],y=(a[1]+a[3]/2-L[1])/L[2],e=1.5/L[2];if(L[2]!==c.z||Math.abs(x-c.x)>e||Math.abs(y-c.y)>e){c.z=L[2];c.x=x;c.y=y;c.fit=0}}
 /* com os dedos na tela quem anda é uma foto do desenho, sem esperar o motor; ao soltar, o motor vai para o mesmo lugar */
 function vooAbre(){const L=J('lugar');if(!L||S.mexendo||S.l*S.a>4194304)return false;const a=areaD(),k=palco.clientWidth/Module.telaL,q=$('#voo'),c=q.firstChild,p=Module._ponte_foto();if(!p)return false;if(c.width!==S.l||c.height!==S.a){c.width=S.l;c.height=S.a}c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(HEAPU8.slice(p,p+S.l*S.a*4)),S.l,S.a),0,0);
- q.style.left=a[0]*k+'px';q.style.top=a[1]*k+'px';q.style.width=a[2]*k+'px';q.style.height=a[3]*k+'px';V={x:L[0],y:L[1],z:L[2],a,k};vooPoe();q.hidden=false;return true}
-function vooPoe(){if(!V)return;const c=$('#voo').firstChild;c.style.transform='translate('+(V.x-V.a[0])*V.k+'px,'+(V.y-V.a[1])*V.k+'px) scale('+V.z*V.k+')'}
+ q.style.left=a[0]*k+'px';q.style.top=a[1]*k+'px';q.style.width=a[2]*k+'px';q.style.height=a[3]*k+'px';V={x:L[0],y:L[1],z:L[2],a,k};vooPoe();q.hidden=false;guiasVe();return true}
+function vooPoe(){if(!V)return;guiasVe();const c=$('#voo').firstChild;c.style.transform='translate('+(V.x-V.a[0])*V.k+'px,'+(V.y-V.a[1])*V.k+'px) scale('+V.z*V.k+')'}
 let vooR=0;const vooPede=()=>{if(!vooR)vooR=requestAnimationFrame(()=>{vooR=0;vooPoe()})};
 /* mx, my: ponto que não sai do lugar quando o zoom acerta o número inteiro */
 function vooFim(mx,my){if(!V)return;const v=V,z=nivel(v.z),x0=v.x,y0=v.y,z0=v.z,x1=Math.round(mx-(mx-v.x)*z/v.z),y1=Math.round(my-(my-v.y)*z/v.z),t0=performance.now(),D=Math.abs(z-z0)<1e-6?0:110;
@@ -313,7 +313,7 @@ const palco=$('#palco'),cv=$('#canvas');let zoomTela=1;
 const pos=e=>{const r=cv.getBoundingClientRect();return [Math.round((e.clientX-r.left)*Module.telaL/r.width),Math.round((e.clientY-r.top)*Module.telaA/r.height)]};
 const vibra=()=>{try{navigator.vibrate&&navigator.vibrate(12)}catch(e){}};
 const DEDOS=new Map();let G=null,ultT={t:0,x:0,y:0};
-const ptr=(t,p,b,pr,cn)=>{if(!G||G.onde===1)info(p,t);return b!==2&&tocaB(t,p)||P('ponteiro',t,p[0],p[1],b,pr||1,cn?1:0,0)};
+const ptr=(t,p,b,pr,cn)=>{p=naGuia(t,p,b,pr,cn);if(!p)return;if(!G||G.onde===1)info(p,t);return b!==2&&tocaB(t,p)||P('ponteiro',t,p[0],p[1],b,pr||1,cn?1:0,0)};
 cv.addEventListener('pointerdown',e=>{e.preventDefault();e.stopImmediatePropagation();if(falhou||!S)return;try{cv.setPointerCapture(e.pointerId)}catch(x){}fechaSolto();const p=pos(e);DEDOS.set(e.pointerId,{p,x:e.clientX,y:e.clientY});
  if(DEDOS.size===1&&MIRA&&P('onde',p[0],p[1])===1){G={id:e.pointerId,p,mira:1,dedos:1,t0:performance.now(),andou:0,onde:1};return}
  if(DEDOS.size===1){const onde=P('onde',p[0],p[1]),caneta=e.pointerType==='pen',rato=e.pointerType==='mouse';ptr(0,p,0,e.pressure,caneta);
@@ -339,7 +339,7 @@ cv.addEventListener('pointermove',e=>{e.preventDefault();e.stopImmediatePropagat
 const nivel=f=>f>=1?Math.min(64,Math.round(f)):1/Math.min(16,Math.round(1/f));
 function solta(e){e.preventDefault();e.stopImmediatePropagation();const D=DEDOS.get(e.pointerId);if(!D)return;DEDOS.delete(e.pointerId);if(!G)return;const g=G;
  if(DEDOS.size){baseia();return}clearTimeout(g.lg);G=null;if(V)vooFim(g.mxu,g.myu);const dt=performance.now()-g.t0;
- if(g.dedos>1){if(e.type!=='pointercancel'&&g.andou<10*dpr()&&dt<420){if(g.dedos===2){if(S.desfaz){manda('Undo');dica('Desfeito',900)}}else if(S.refaz){manda('Redo');dica('Refeito',900)}}setTimeout(olha,60);return}
+ if(g.dedos>1){if(e.type!=='pointercancel'&&GE().dedos&&g.andou<10*dpr()&&dt<420){if(g.dedos===2){if(S.desfaz){manda('Undo');dica('Desfeito',900)}}else if(S.refaz){manda('Redo');dica('Refeito',900)}}setTimeout(olha,60);return}
  if(g.mira){setTimeout(olha,60);return}
  if(g.mao||g.longo||g.anda){setTimeout(olha,60);return}
  if(e.type==='pointercancel'){if(g.baixo){ptr(2,g.p,g.b);if(g.onde===1&&!(BL.on&&B&&BL.nada))manda('Undo')}return}
@@ -413,3 +413,5 @@ function fazAse(W,H,cam,Q){const te=new TextEncoder,U=(n,v)=>{const a=new Uint8A
  const fr=Q.map((q,i)=>{const cs=[];if(!i)cam.forEach(l=>{const n=te.encode(l.n);cs.push(ck(0x2004,U(2,(l.v?1:0)|2),U(2,0),U(2,0),U(2,0),U(2,0),U(2,0),U(1,Math.round(Math.max(0,Math.min(1,l.o))*255)),U(3,0),U(2,n.length),n))});
   q.cel.forEach(([l,d])=>cs.push(ck(0x2005,U(2,l),U(2,0),U(2,0),U(1,255),U(2,0),U(7,0),U(2,W),U(2,H),d)));const c=cola(cs);return cola([U(4,c.length+16),U(2,0xF1FA),U(2,cs.length),U(2,q.ms),U(6,0),c])});
  const corpo=cola(fr);return cola([U(4,corpo.length+128),U(2,0xA5E0),U(2,Q.length),U(2,W),U(2,H),U(2,32),U(4,1),U(2,100),U(8,0),U(1,0),U(3,0),U(2,0),U(1,1),U(1,1),new Uint8Array(92),corpo])}
+
+flutMonta();alavMonta();setInterval(mesaTic,160);addEventListener('resize',()=>{if(!$('#folha').hidden)cxF()});

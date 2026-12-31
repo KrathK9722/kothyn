@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -10,6 +11,7 @@
 #endif
 
 #include "app/commands/command.h"
+#include "app/commands/params.h"
 #include "app/context_access.h"
 #include "app/document_api.h"
 #include "app/modules/editors.h"
@@ -272,12 +274,20 @@ private:
 
 class CanvasSizeCommand : public Command {
   int m_left, m_right, m_top, m_bottom;
+  bool m_useUI;
 
 public:
   CanvasSizeCommand();
   Command* clone() const override { return new CanvasSizeCommand(*this); }
 
 protected:
+  void onLoadParams(const Params& params) override {
+    m_useUI = !params.has_param("left");
+    m_left = params.get_as<int>("left");
+    m_right = params.get_as<int>("right");
+    m_top = params.get_as<int>("top");
+    m_bottom = params.get_as<int>("bottom");
+  }
   bool onEnabled(Context* context) override;
   void onExecute(Context* context) override;
 };
@@ -288,6 +298,7 @@ CanvasSizeCommand::CanvasSizeCommand()
             CmdRecordableFlag)
 {
   m_left = m_right = m_top = m_bottom = 0;
+  m_useUI = true;
 }
 
 bool CanvasSizeCommand::onEnabled(Context* context)
@@ -301,7 +312,7 @@ void CanvasSizeCommand::onExecute(Context* context)
   const ContextReader reader(context);
   const Sprite* sprite(reader.sprite());
 
-  if (context->isUIAvailable()) {
+  if (m_useUI && context->isUIAvailable()) {
     // load the window widget
     std::unique_ptr<CanvasSizeWindow> window(new CanvasSizeWindow());
 

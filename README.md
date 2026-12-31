@@ -4,15 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 42](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-42.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 43](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-43.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Corrigido: campos do Korite que não aceitavam digitação, como em Cortar a folha
-- Cortar a folha sugere o tamanho certo em fileiras de quadros que não são quadrados
-- Tela nova para escrever no desenho, com fonte pixelada ou fonte do celular
-- Tamanho e posição de fatias, etiquetas e cels agora podem ser digitados
-- Paletas e fontes do celular abrem, e Enter confirma as janelas
+- Korite: botão de atalhos e alavanca, além dos toques com dois e três dedos
+- Linhas-guia retas e isométricas, com encaixe que liga e desliga
+- Gravação do desenho em vídeo
+- Segunda vista do desenho, em janelinha ou tela dividida
+- Telas novas para tamanho, grade, curva de cor, matriz, ruído e preferências, com tamanho à escolha
+- Comparar e enviar o projeto ao GitHub
 
 ## Como instalar
 

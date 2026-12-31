@@ -551,6 +551,7 @@ static void filtroVolta() {
   if (filtroDoc) update_screen_for_document(filtroDoc);
 }
 // onde: 0 este quadro da camada, 1 a camada inteira, 2 todas as camadas deste quadro, 3 tudo
+static int grampoA(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
 static void filtroAplica(const std::string& nome, const std::vector<int>& p, int onde) {
   auto e = UIContext::instance()->activeEditor();
   auto d = docAt();
@@ -605,7 +606,49 @@ static void filtroAplica(const std::string& nome, const std::vector<int>& p, int
           }
         onde2 = r.origin();
       }
+      else if (nome == "matriz") {                           // w,h,cx,cy,div*256,bias,canais, e os números*256
+        if (p.size() < 8 || int(p.size()) < 7 + p[0] * p[1]) return;
+        novo.reset(doc::Image::createCopy(im));
+        for (int y = 0; y < im->height(); ++y)
+          for (int x = 0; x < im->width(); ++x) {
+            if (!pode(x + pos.x, y + pos.y)) continue;
+            auto q = le(im, x, y);
+            double R = 0, G = 0, B = 0, A = 0, div = p[4];
+            for (int j = 0, k = 7; j < p[1]; ++j)
+              for (int i = 0; i < p[0]; ++i, ++k) {
+                if (!p[k]) continue;
+                auto z = le(im, grampoA(x + i - p[2], im->width()), grampoA(y + j - p[3], im->height()));
+                if (!doc::rgba_geta(z)) div -= p[k];
+                else { R += doc::rgba_getr(z) * p[k]; G += doc::rgba_getg(z) * p[k]; B += doc::rgba_getb(z) * p[k]; A += doc::rgba_geta(z) * p[k]; }
+              }
+            double da = p[4];
+            auto h = [&](double v, double d) { return grampo(v / d + p[5]); };
+            int al = (p[6] & 8) && da ? h(A, da) : doc::rgba_geta(q);
+            if (!al || !div) { if (!al && doc::rgba_geta(q)) novo->putPixel(x, y, grava(0)); continue; }
+            auto z = doc::rgba(p[6] & 1 ? h(R, div) : doc::rgba_getr(q), p[6] & 2 ? h(G, div) : doc::rgba_getg(q), p[6] & 4 ? h(B, div) : doc::rgba_getb(q), al);
+            if (z != q) novo->putPixel(x, y, grava(z));
+          }
+      }
       else {
+        int lut[4][256];
+        if (nome == "curva") {                               // canais, quantos pontos, x,y,x,y...
+          std::vector<std::pair<int, int>> pt;
+          for (int i = 0; i < p[1] && size_t(3 + i * 2) < p.size(); ++i) pt.push_back({ p[2 + i * 2], p[3 + i * 2] });
+          std::sort(pt.begin(), pt.end());
+          for (int v = 0; v < 256; ++v) {
+            int r = v;
+            if (!pt.empty()) {
+              if (v <= pt.front().first) r = pt.front().second;
+              else if (v >= pt.back().first) r = pt.back().second;
+              else for (size_t i = 1; i < pt.size(); ++i) if (v <= pt[i].first) {
+                int x0 = pt[i - 1].first, x1 = pt[i].first;
+                r = x1 == x0 ? pt[i].second : pt[i - 1].second + (pt[i].second - pt[i - 1].second) * (v - x0) / (x1 - x0);
+                break;
+              }
+            }
+            for (int c = 0; c < 4; ++c) lut[c][v] = p[0] & (1 << c) ? grampo(r) : v;
+          }
+        }
         novo.reset(doc::Image::createCopy(im));
         for (int y = 0; y < im->height(); ++y)
           for (int x = 0; x < im->width(); ++x) {
@@ -624,6 +667,17 @@ static void filtroAplica(const std::string& nome, const std::vector<int>& p, int
             else if (nome == "troca") {                      // de r,g,b para r,g,b, tolerância
               if (std::max({ std::abs(R - p[0]), std::abs(G - p[1]), std::abs(B - p[2]) }) > p[6]) continue;
               z = doc::rgba(p[3], p[4], p[5], A);
+            }
+            else if (nome == "curva") z = doc::rgba(lut[0][R], lut[1][G], lut[2][B], lut[3][A]);
+            else if (nome == "ruido") {                      // largura e altura da vizinhança; o vazio não conta
+              std::vector<int> v[3];
+              for (int j = -(p[1] / 2); j < p[1] - p[1] / 2; ++j)
+                for (int i = -(p[0] / 2); i < p[0] - p[0] / 2; ++i) {
+                  auto n = le(im, x + i, y + j);
+                  if (doc::rgba_geta(n)) { v[0].push_back(doc::rgba_getr(n)); v[1].push_back(doc::rgba_getg(n)); v[2].push_back(doc::rgba_getb(n)); }
+                }
+              for (auto& k : v) std::nth_element(k.begin(), k.begin() + k.size() / 2, k.end());
+              z = doc::rgba(v[0][v[0].size() / 2], v[1][v[1].size() / 2], v[2][v[2].size() / 2], A);
             }
             if (z != q) novo->putPixel(x, y, grava(z));
           }
@@ -898,7 +952,10 @@ EMSCRIPTEN_KEEPALIVE uint8_t* ponte_foto() {
   if (!s) return nullptr;
   doc::ImageRef im(doc::Image::create(doc::IMAGE_RGB, s->width(), s->height()));
   doc::clear_image(im.get(), 0);
-  render::Render r;
+  render::Render r = e->renderEngine();                      // com o traço que ainda está no dedo
+  r.setBgType(render::BgType::NONE);
+  r.disableOnionskin();
+  r.removeExtraImage();
   r.setReferences(true);
   r.renderSprite(im.get(), s, e->frame());
   px.resize(size_t(s->width()) * s->height() * 4);
@@ -930,7 +987,7 @@ EMSCRIPTEN_KEEPALIVE void ponte_filtro(int fase, const char* nome, const char* v
   auto v = numeros(valores);
   depois([=] {
     if (!pronto()) return;
-    if (fase == 0) { filtroVolta(); if (v.size() >= 1) { auto p = v; p.resize(8); filtroAplica(n, p, onde); } }
+    if (fase == 0) { filtroVolta(); if (v.size() >= 1) { auto p = v; if (p.size() < 8) p.resize(8); filtroAplica(n, p, onde); } }
     else if (fase == 2) filtroVolta();
     else if (filtroAntes && filtroDoc == docAt()) {
       auto sw = filtroAntes;
@@ -1012,5 +1069,59 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_diag(int x, int y) {
     w->bounds().x, w->bounds().y, w->bounds().w, w->bounds().h, int(m->isVisible()), int(w->isVisible()), e ? e->bounds().x : 0, e ? e->bounds().y : 0, e ? e->bounds().w : 0, e ? e->bounds().h : 0, e ? int(e->isVisible()) : 0,
     gfx::getr(c), gfx::getg(c), gfx::getb(c), cl.x, cl.y, cl.w, cl.h, int(m->children().size()));
   return da(b);
+}
+}
+
+// Grade do desenho aberto, e as preferências do motor que fazem sentido no celular.
+static app::Color corDe(const std::string& c) {
+  unsigned v = c.size() == 7 ? std::strtoul(c.c_str() + 1, nullptr, 16) : 0;
+  return app::Color::fromRgb(v >> 16 & 255, v >> 8 & 255, v & 255);
+}
+static std::string corEm(const app::Color& c) { char b[8]; snprintf(b, sizeof b, "#%02x%02x%02x", c.getRed(), c.getGreen(), c.getBlue()); return b; }
+extern "C" {
+EMSCRIPTEN_KEEPALIVE const char* ponte_prefs() {
+  if (!pronto()) return da("null");
+  auto& g = Preferences::instance();
+  auto& d = g.document(docAt());
+  auto r = d.grid.bounds();
+  std::string o = "{\"grade\":[" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.w) + "," + std::to_string(r.h) + "]";
+  auto n = [&](const char* k, int v) { o += std::string(",\"") + k + "\":" + std::to_string(v); };
+  auto c = [&](const char* k, const app::Color& v) { o += std::string(",\"") + k + "\":\"" + corEm(v) + "\""; };
+  n("imaDaGrade", d.grid.snap()); c("corGrade", d.grid.color()); n("forcaGrade", d.grid.opacity()); c("corPixel", d.pixelGrid.color()); n("forcaPixel", d.pixelGrid.opacity());
+  n("fundo", int(d.bg.type())); n("fundoZoom", d.bg.zoom()); c("fundo1", d.bg.color1()); c("fundo2", d.bg.color2());
+  n("desfazMB", g.undo.sizeLimit()); n("desfazVai", g.undo.gotoModified()); n("desfazLivre", g.undo.allowNonlinearHistory());
+  n("volta", g.general.rewindOnStop()); n("selOpaca", g.selection.autoOpaque()); n("selFica", g.selection.keepSelectionAfterClear()); n("pisca", g.experimental.flashLayer()); n("pincel", int(g.editor.brushPreview()));
+  return da(o + "}");
+}
+EMSCRIPTEN_KEEPALIVE void ponte_pref(const char* qual, const char* valor) {
+  std::string q = qual, t = valor;
+  depois([q, t] {
+    if (!pronto()) return;
+    auto& g = Preferences::instance();
+    int v = std::atoi(t.c_str());
+    for (auto d : { &g.document(nullptr), docAt() ? &g.document(docAt()) : nullptr }) {       // vale para este desenho e para os próximos
+      if (!d) continue;
+      if (q == "grade") { auto b = numeros(t); if (b.size() == 4 && b[2] > 0 && b[3] > 0) d->grid.bounds(gfx::Rect(b[0], b[1], b[2], b[3])); }
+      else if (q == "imaDaGrade") d->grid.snap(v != 0);
+      else if (q == "corGrade") d->grid.color(corDe(t));
+      else if (q == "forcaGrade") d->grid.opacity(v);
+      else if (q == "corPixel") d->pixelGrid.color(corDe(t));
+      else if (q == "forcaPixel") d->pixelGrid.opacity(v);
+      else if (q == "fundo") d->bg.type(app::gen::BgType(v));
+      else if (q == "fundoZoom") d->bg.zoom(v != 0);
+      else if (q == "fundo1") d->bg.color1(corDe(t));
+      else if (q == "fundo2") d->bg.color2(corDe(t));
+    }
+    if (q == "desfazMB") g.undo.sizeLimit(v);
+    else if (q == "desfazVai") g.undo.gotoModified(v != 0);
+    else if (q == "desfazLivre") g.undo.allowNonlinearHistory(v != 0);
+    else if (q == "volta") g.general.rewindOnStop(v != 0);
+    else if (q == "selOpaca") g.selection.autoOpaque(v != 0);
+    else if (q == "selFica") g.selection.keepSelectionAfterClear(v != 0);
+    else if (q == "pisca") g.experimental.flashLayer(v != 0);
+    else if (q == "pincel") g.editor.brushPreview(app::gen::BrushPreview(v));
+    g.save();
+    if (docAt()) update_screen_for_document(docAt());
+  });
 }
 }

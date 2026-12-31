@@ -8,7 +8,8 @@
 </head>
 <body class="vazio">
 <header id="topo"></header>
-<main id="palco"><canvas id="canvas" tabindex="-1"></canvas><div id="voo" hidden><canvas></canvas></div><div id="capa"></div><div id="marcab" hidden></div><div id="marcas" hidden></div><div id="mira" hidden></div><button id="risca" hidden aria-label="Desenhar"></button><button id="mostra" hidden aria-label="Mostrar os botões"></button><div id="dica" role="status"></div></main>
+<main id="palco"><canvas id="canvas" tabindex="-1"></canvas><div id="voo" hidden><canvas></canvas></div><div id="capa"></div><div id="marcab" hidden></div><div id="marcas" hidden></div><canvas id="guias" hidden></canvas><div id="pegas" hidden></div><div id="mira" hidden></div><div id="alav" hidden></div><button id="flut" hidden aria-label="Atalhos"></button><div id="flutr" hidden></div><button id="risca" hidden aria-label="Desenhar"></button><button id="mostra" hidden aria-label="Mostrar os botões"></button><div id="dica" role="status"></div></main>
+<section id="v2" hidden aria-label="Segunda vista"></section>
 <section id="tempo" aria-label="Camadas e quadros"></section>
 <div id="opcoes"></div>
 <div id="cores"></div>
@@ -20,6 +21,7 @@
 <input id="teclado" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1" aria-hidden="true">
 <script src="pele.js"></script>
 <script src="extra.js"></script>
+<script src="mesa.js"></script>
 <script src="sprite.js"></script>
 <script src="motor.js"></script>
 </body>
