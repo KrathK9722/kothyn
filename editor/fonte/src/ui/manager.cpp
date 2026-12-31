@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite UI Library
 // Copyright (C) 2001-2016  David Capello
 //
@@ -1336,6 +1337,12 @@ void Manager::pumpQueue()
             // Restore clip region for paint messages.
             surface->setClipBounds(oldClip);
           }
+        }
+        else {
+          // A paint message from before the display was resized may be
+          // outside the new surface. Without this the clip stays empty
+          // and nothing else is painted.
+          surface->setClipBounds(oldClip);
         }
 
         // As this kPaintMessage's rectangle was updated, we can

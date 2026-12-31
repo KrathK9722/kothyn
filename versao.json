@@ -1,15 +1,15 @@
 {
- "codigo": 40,
- "nome": "alpha 40",
- "apk": "apk/Kothyn-40.apk",
+ "codigo": 41,
+ "nome": "alpha 41",
+ "apk": "apk/Kothyn-41.apk",
  "tamanho": 3952933,
- "sha256": "4d060738c52119d0e7f4b36b21459c78597fdd7a84f4bebc6c9962cec90bc63c",
+ "sha256": "66a7520285378d63d27c1570f874c76acf771da35efaf469447dba5d436988e4",
  "novidades": [
   "Korite: grupos de camadas, camadas de blocos (tilemap), fatias e imagem de referência",
   "Exportação para a Godot: animações, blocos, mapas e fatias",
-  "Linha do tempo clássica como padrão, barra de informações e painéis que crescem pela borda",
-  "Câmera e zoom sem travar e sem pular",
-  "Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando",
-  "Corrigido: importar folha de sprites travava, e a tela de carregamento abria no canto"
+  "Linha do tempo clássica como padrão, com miniaturas que ligam e desligam, e barra de informações",
+  "Câmera e zoom sem pulos, e painéis que crescem pela borda",
+  "Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando; ícone novo do Korite",
+  "Corrigido: tela que parava de atualizar, importar folha travado e carregamento no canto"
  ]
 }

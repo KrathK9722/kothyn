@@ -8,6 +8,9 @@
 #include "render/quantization.h"
 #include "render/render.h"
 #include "gfx/clip.h"
+#include "gfx/color.h"
+#include "she/display.h"
+#include "she/surface.h"
 #include <algorithm>
 #include <cstdlib>
 #include <map>
@@ -994,5 +997,20 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_mapas() {
     }
   }
   return da(o + "]");
+}
+// Para achar defeito de tela: tamanhos, onde a janela está e a cor num ponto da imagem do motor.
+EMSCRIPTEN_KEEPALIVE const char* ponte_diag(int x, int y) {
+  auto m = ui::Manager::getDefault();
+  auto d = m->getDisplay();
+  auto s = d->getSurface();
+  auto w = App::instance()->mainWindow();
+  auto e = UIContext::instance()->activeEditor();
+  auto c = s->getPixel(x, y);
+  char b[400];
+  auto cl = s->getClipBounds();
+  snprintf(b, sizeof b, "tela %dx%d sup %dx%d ger %dx%d jan %d,%d %dx%d vis %d%d ed %d,%d %dx%d vis %d cor %d,%d,%d corte %d,%d %dx%d filhos %d", d->width(), d->height(), s->width(), s->height(), m->bounds().w, m->bounds().h,
+    w->bounds().x, w->bounds().y, w->bounds().w, w->bounds().h, int(m->isVisible()), int(w->isVisible()), e ? e->bounds().x : 0, e ? e->bounds().y : 0, e ? e->bounds().w : 0, e ? e->bounds().h : 0, e ? int(e->isVisible()) : 0,
+    gfx::getr(c), gfx::getg(c), gfx::getb(c), cl.x, cl.y, cl.w, cl.h, int(m->children().size()));
+  return da(b);
 }
 }

@@ -23,7 +23,11 @@
 #include "ui/timer.h"
 #include "ui/widget.h"
 
+#include <cstdint>
+#include <map>
 #include <vector>
+
+namespace she { class Surface; }
 
 namespace doc {
   class Cel;
@@ -271,6 +275,9 @@ namespace app {
     std::vector<int> m_rows;       // row of each layer (or of its closed group)
     std::vector<int> m_rowLayers;  // layer of each row, from top to bottom
     void updateRows();
+    bool m_thumbs = false;
+    std::map<uint64_t, she::Surface*> m_thumbCache;
+    she::Surface* celThumbnail(Cel* cel);
     int rowsCount() const { return int(m_rowLayers.size()); }
     bool hasRow(LayerIndex layer) const;
     int layerRow(LayerIndex layer) const;

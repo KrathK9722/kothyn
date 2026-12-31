@@ -77,6 +77,12 @@
 // Space between the icon-bitmap and the edge of the surrounding button.
 #define ICONBORDER      0
 
+#include "app/ini_file.h"
+#include "doc/conversion_she.h"
+#include "she/surface.h"
+#include "she/system.h"
+#include <cstdlib>
+#include <memory>
 #include "app/tiles.h"
 #include <algorithm>
 
@@ -96,6 +102,7 @@ enum {
   PART_HEADER_CONTINUOUS,
   PART_HEADER_GEAR,
   PART_HEADER_ONIONSKIN,
+  PART_HEADER_THUMBS,
   PART_HEADER_ONIONSKIN_RANGE_LEFT,
   PART_HEADER_ONIONSKIN_RANGE_RIGHT,
   PART_HEADER_LAYER,
@@ -131,7 +138,7 @@ Timeline::Timeline()
   , m_document(NULL)
   , m_sprite(NULL)
   , m_state(STATE_STANDBY)
-  , m_separator_x(100 * guiscale())
+  , m_separator_x(120 * guiscale())
   , m_separator_w(1)
   , m_confPopup(NULL)
   , m_clipboard_timer(100, this)
@@ -139,6 +146,7 @@ Timeline::Timeline()
   , m_scroll(false)
   , m_fromTimeline(false)
 {
+  m_thumbs = get_config_bool("Timeline", "Thumbs", false);
   enableFlags(CTRL_RIGHT_CLICK);
 
   m_ctxConn = m_context->AfterCommandExecution.connect(
@@ -523,7 +531,7 @@ bool Timeline::onProcessMessage(Message* msg)
         // we shouldn't change the hot (so the separator can be
         // tracked to the mouse's released).
         if (m_clk.part == PART_SEPARATOR) {
-          m_separator_x = MAX(0, mousePos.x);
+          m_separator_x = MAX(FRMSIZE*6+2*guiscale(), mousePos.x);
           layout();
           return true;
         }
@@ -631,6 +639,14 @@ bool Timeline::onProcessMessage(Message* msg)
             }
             else
               m_confPopup->closeWindow(NULL);
+            break;
+          }
+
+          case PART_HEADER_THUMBS: {
+            m_thumbs = !m_thumbs;
+            set_config_bool("Timeline", "Thumbs", m_thumbs);
+            shell_window("ajustes", 0);
+            invalidate();
             break;
           }
 
@@ -1370,6 +1386,36 @@ void Timeline::drawHeader(ui::Graphics* g)
     m_hot.part == PART_HEADER_ONIONSKIN,
     m_clk.part == PART_HEADER_ONIONSKIN);
 
+  // Thumbnails on/off
+  {
+    static const char* icon[] = {
+      "#########",
+      "#.......#",
+      "#.##..-.#",
+      "#.##.---#",
+      "#..-----#",
+      "#.------#",
+      "#########",
+      "---------" };
+    gfx::Rect rc = getPartBounds(Hit(PART_HEADER_THUMBS));
+    drawPart(g, rc, nullptr, styles.timelineBox(), false,
+             m_hot.part == PART_HEADER_THUMBS, m_clk.part == PART_HEADER_THUMBS);
+    IntersectClip clip(g, rc);
+    if (clip) {
+      const gfx::Color light = gfx::rgba(232, 238, 241), dark = gfx::rgba(138, 151, 161);
+      int s = guiscale(), x0 = rc.x + (rc.w-9*s)/2, y0 = rc.y + (rc.h-8*s)/2;
+      for (int y=0; y<8; ++y)
+        for (int x=0; x<9; ++x) {
+          char c = icon[y][x];
+          if (c == '.' || (!m_thumbs && std::abs(x-(7-y)) == 1)) continue;
+          g->fillRect(c == '#' && m_thumbs ? light: dark, gfx::Rect(x0+x*s, y0+y*s, s, s));
+        }
+      if (!m_thumbs)
+        for (int k=-1; k<9; ++k)
+          g->fillRect(light, gfx::Rect(x0+(7-k)*s, y0+k*s, s, s));
+    }
+  }
+
   // Empty header space.
   drawPart(g, getPartBounds(Hit(PART_HEADER_LAYER)),
     NULL, styles.timelineBox(), false, false, false);
@@ -1573,11 +1619,62 @@ void Timeline::drawCel(ui::Graphics* g, LayerIndex layerIndex, frame_t frame, Ce
     else
       style = styles.timelineKeyframe();
   }
+  if (m_thumbs && !is_empty) {
+    if (she::Surface* thumb = celThumbnail(cel)) {
+      int s = guiscale();
+      drawPart(g, bounds, NULL, styles.timelineBox(), is_active, is_hover);
+      g->drawRgbaSurface(thumb, bounds.x+(bounds.w-thumb->width()+s)/2, bounds.y+(bounds.h-thumb->height()+s)/2);
+      if (fromLeft || fromRight) { // linked
+        int x = bounds.x+(fromLeft ? 0: 4*s), x2 = bounds.x+bounds.w-(fromRight ? 0: 4*s);
+        g->fillRect(gfx::rgba(232, 238, 241), gfx::Rect(x, bounds.y+bounds.h-2*s, x2-x, s));
+      }
+      return;
+    }
+  }
   drawPart(g, bounds, NULL, style, is_active, is_hover);
 
   // Draw decorators to link the activeCel with its links.
   if (data->activeIt != data->end)
     drawCelLinkDecorators(g, bounds, cel, frame, is_active, is_hover, data);
+}
+
+// The cel inside the canvas, small. Kept until its pixels change.
+she::Surface* Timeline::celThumbnail(Cel* cel)
+{
+  const int size = 15*guiscale();
+  const Image* im = cel->image();
+  const Palette* pal = m_sprite->palette(cel->frame());
+  uint64_t key = im->id();
+  for (uint64_t v : { uint64_t(im->version()), uint64_t(cel->x()), uint64_t(cel->y()), uint64_t(m_sprite->width()),
+                      uint64_t(m_sprite->height()), uint64_t(size), uint64_t(im->pixelFormat() == IMAGE_INDEXED ? pal->version()+pal->id(): 0) })
+    key = (key ^ v) * 1099511628211ull;
+  auto it = m_thumbCache.find(key);
+  if (it != m_thumbCache.end())
+    return it->second;
+  if (m_thumbCache.size() > 600) {
+    for (auto& t : m_thumbCache) t.second->dispose();
+    m_thumbCache.clear();
+  }
+  double k = MAX(double(m_sprite->width()), double(m_sprite->height())) / size;
+  int w = MAX(1, int(m_sprite->width()/k)), h = MAX(1, int(m_sprite->height()/k));
+  std::unique_ptr<Image> out(Image::create(IMAGE_RGB, w, h));
+  for (int y=0; y<h; ++y)
+    for (int x=0; x<w; ++x) {
+      int u = int((x+.5)*k) - cel->x(), v = int((y+.5)*k) - cel->y();
+      color_t c = 0;
+      if (u >= 0 && v >= 0 && u < im->width() && v < im->height()) {
+        c = im->getPixel(u, v);
+        if (im->pixelFormat() == IMAGE_GRAYSCALE)
+          c = doc::rgba(graya_getv(c), graya_getv(c), graya_getv(c), graya_geta(c));
+        else if (im->pixelFormat() == IMAGE_INDEXED)
+          c = (c == im->maskColor() && !cel->layer()->isBackground() ? 0: pal->getEntry(c));
+      }
+      out->putPixel(x, y, c);
+    }
+  she::Surface* s = she::instance()->createRgbaSurface(w, h);
+  convert_image_to_surface(out.get(), pal, s, 0, 0, 0, 0, w, h);
+  m_thumbCache[key] = s;
+  return s;
 }
 
 void Timeline::drawCelLinkDecorators(ui::Graphics* g, const gfx::Rect& bounds,
@@ -1849,9 +1946,12 @@ gfx::Rect Timeline::getPartBounds(const Hit& hit) const
     case PART_HEADER_ONIONSKIN:
       return gfx::Rect(bounds.x + FRMSIZE*4, bounds.y + y, FRMSIZE, HDRSIZE);
 
+    case PART_HEADER_THUMBS:
+      return gfx::Rect(bounds.x + FRMSIZE*5, bounds.y + y, FRMSIZE, HDRSIZE);
+
     case PART_HEADER_LAYER:
-      return gfx::Rect(bounds.x + FRMSIZE*5, bounds.y + y,
-        m_separator_x - FRMSIZE*5, HDRSIZE);
+      return gfx::Rect(bounds.x + FRMSIZE*6, bounds.y + y,
+        MAX(0, m_separator_x - FRMSIZE*6), HDRSIZE);
 
     case PART_HEADER_FRAME:
       return gfx::Rect(
@@ -2133,6 +2233,8 @@ Timeline::Hit Timeline::hitTest(ui::Message* msg, const gfx::Point& mousePos)
           hit.part = PART_HEADER_GEAR;
         else if (getPartBounds(Hit(PART_HEADER_ONIONSKIN)).contains(mousePos))
           hit.part = PART_HEADER_ONIONSKIN;
+        else if (getPartBounds(Hit(PART_HEADER_THUMBS)).contains(mousePos))
+          hit.part = PART_HEADER_THUMBS;
         else if (getPartBounds(Hit(PART_HEADER_LAYER)).contains(mousePos))
           hit.part = PART_HEADER_LAYER;
       }

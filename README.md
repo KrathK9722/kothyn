@@ -4,16 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 40](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-40.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 41](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-41.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
 - Korite: grupos de camadas, camadas de blocos (tilemap), fatias e imagem de referência
 - Exportação para a Godot: animações, blocos, mapas e fatias
-- Linha do tempo clássica como padrão, barra de informações e painéis que crescem pela borda
-- Câmera e zoom sem travar e sem pular
-- Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando
-- Corrigido: importar folha de sprites travava, e a tela de carregamento abria no canto
+- Linha do tempo clássica como padrão, com miniaturas que ligam e desligam, e barra de informações
+- Câmera e zoom sem pulos, e painéis que crescem pela borda
+- Contorno, matiz, brilho e troca de cor com prévia; scripts funcionando; ícone novo do Korite
+- Corrigido: tela que parava de atualizar, importar folha travado e carregamento no canto
 
 ## Como instalar
 
