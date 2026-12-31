@@ -4,16 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 49](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-49.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 50](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-50.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Grade isométrica no padrão do pixel art, com ângulos 1:1, 2:1, 3:1 e 4:1
-- Linhas em pé e deitadas na grade isométrica, para paredes e cubos
-- Bloco isométrico pronto, com contorno, brilho e cores
-- Gravação do desenho sem partes sumindo e com vídeo mais fluido
-- Importar imagens numeradas como animação
-- Som da animação dentro do vídeo exportado
+- Seletor de cor próprio no Korite: quadro, roda, harmonia, barras, paleta e cores próximas
+- Todas as janelas do Korite no mesmo estilo, inclusive abrir e guardar
+- O app abre onde você parou, inclusive no desenho do Korite
+- Escolha quando pedir a digital, em Perfil, Ajustes, Segurança
+- Sair do Korite pergunta antes: guardar, sair sem guardar ou continuar
+- O desenho fica como estava ao destrancar o app
 
 ## Como instalar
 
