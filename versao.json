@@ -1,15 +1,14 @@
 {
- "codigo": 50,
- "nome": "alpha 50",
- "apk": "apk/Kothyn-50.apk",
- "tamanho": 4080089,
- "sha256": "afbdcf90d7b09aafae81dc450c9ca27e8984ccb29b0a4774b82cee8432465172",
+ "codigo": 51,
+ "nome": "alpha 51",
+ "apk": "apk/Kothyn-51.apk",
+ "tamanho": 4088344,
+ "sha256": "618e95458af2ed2582d65c2b0810a9b8814d5771f560332e46c4caf102e0763d",
  "novidades": [
-  "Seletor de cor próprio no Korite: quadro, roda, harmonia, barras, paleta e cores próximas",
-  "Todas as janelas do Korite no mesmo estilo, inclusive abrir e guardar",
-  "O app abre onde você parou, inclusive no desenho do Korite",
-  "Escolha quando pedir a digital, em Perfil, Ajustes, Segurança",
-  "Sair do Korite pergunta antes: guardar, sair sem guardar ou continuar",
-  "O desenho fica como estava ao destrancar o app"
+  "Aba Criar: o Korite virou um app separado, que o Kothyn baixa, instala e abre",
+  "Recentes e desenhos abertos do Korite aparecem no Kothyn",
+  "O que você guarda no Korite entra no Histórico e pode ser desfeito",
+  "Rascunhos, paletas e gravações passam para o app novo",
+  "O editor antigo continua disponível até a próxima versão"
  ]
 }
