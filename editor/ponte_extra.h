@@ -1438,4 +1438,70 @@ EMSCRIPTEN_KEEPALIVE void ponte_pincel(int op, int slot) {
     }
   });
 }
+
+// ---------- alpha 45: cores em arquivos fechados e o quadro que está tocando ----------
+}
+static bool trocaDoc(app::Document* d, unsigned de, unsigned para, int tol, int& n) {
+  auto s = d->sprite();
+  bool pal = false;
+  auto bate = [&](doc::color_t q) {
+    return std::max({ std::abs(int(doc::rgba_getr(q)) - int(de >> 16 & 255)), std::abs(int(doc::rgba_getg(q)) - int(de >> 8 & 255)), std::abs(int(doc::rgba_getb(q)) - int(de & 255)) }) <= tol;
+  };
+  auto nova = [&](doc::color_t q) { return doc::rgba(para >> 16 & 255, para >> 8 & 255, para & 255, doc::rgba_geta(q)); };
+  std::set<int> sai;
+  for (auto& p : s->getPalettes()) for (int i = 0; i < p->size(); ++i) {
+    auto q = p->getEntry(i);
+    if (doc::rgba_geta(q) && bate(q)) { sai.insert(i); p->setEntry(i, nova(q)); pal = true; }
+  }
+  auto muda1 = [&](doc::Image* im, bool fundo) {
+    for (int y = 0; y < im->height(); ++y) for (int x = 0; x < im->width(); ++x) {
+      auto q = im->getPixel(x, y);
+      if (im->pixelFormat() == doc::IMAGE_RGB) { if (doc::rgba_geta(q) && bate(q)) { im->putPixel(x, y, nova(q)); ++n; } }
+      else if (im->pixelFormat() == doc::IMAGE_INDEXED && sai.count(int(q)) && (fundo || q != im->maskColor())) ++n;
+    }
+  };
+  for (auto c : s->uniqueCels()) if (c->image() && !c->layer()->isReference()) muda1(c->image(), c->layer()->isBackground());
+  if (s->extra()) for (int i = 0; ; ++i) { auto t = s->extra()->set(i); if (!t) break; for (auto& b : t->tiles) if (b) muda1(b.get(), false); }
+  return pal || n > 0;
+}
+extern "C" {
+// Cores de um arquivo, sem abrir na tela: "rrggbb:n,...", ou "" se não deu para ler.
+EMSCRIPTEN_KEEPALIVE const char* ponte_arq_cores(const char* arq) {
+  try {
+    std::unique_ptr<app::Document> d(app::load_document(nullptr, arq));
+    if (!d || !d->sprite()) return da("");
+    auto s = d->sprite();
+    std::map<unsigned, int> m;
+    for (auto c : s->uniqueCels()) {
+      auto im = c->image();
+      if (!im || c->layer()->isReference()) continue;
+      for (int y = 0; y < im->height(); ++y) for (int x = 0; x < im->width(); ++x) {
+        auto q = rgbaDe(s, im, x, y);
+        if (doc::rgba_geta(q) && (m.size() < 1024 || m.count(q & 0xffffff))) ++m[q & 0xffffff];
+      }
+    }
+    std::string o;
+    char b[32];
+    for (auto& x : m) { snprintf(b, sizeof b, "%s%02x%02x%02x:%d", o.empty() ? "" : ",", x.first & 255, x.first >> 8 & 255, x.first >> 16 & 255, x.second); o += b; }
+    return da(o.empty() ? "vazio" : o);
+  } catch (...) { return da(""); }
+}
+// Troca uma cor em um arquivo e grava em outro caminho. Devolve quantos pixels, ou -1 se algo falhou.
+EMSCRIPTEN_KEEPALIVE int ponte_arq_troca(const char* arq, const char* sai, const char* de, const char* para, int tol) {
+  try {
+    std::unique_ptr<app::Document> d(app::load_document(nullptr, arq));
+    if (!d || !d->sprite()) return -1;
+    int n = 0;
+    if (!trocaDoc(d.get(), std::strtoul(de + 1, nullptr, 16), std::strtoul(para + 1, nullptr, 16), tol, n) || !n) return 0;
+    std::unique_ptr<FileOp> f(FileOp::createSaveDocumentOperation(UIContext::instance(), d.get(), sai, ""));
+    if (!f) return -1;
+    f->operate(); f->done();
+    return f->hasError() ? -1 : n;
+  } catch (...) { return -1; }
+}
+// Quadro de agora, e +65536 quando a animação está tocando.
+EMSCRIPTEN_KEEPALIVE int ponte_toca() {
+  auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+  return e && e->sprite() ? int(e->frame()) + (e->isPlaying() ? 65536 : 0) : -1;
+}
 }

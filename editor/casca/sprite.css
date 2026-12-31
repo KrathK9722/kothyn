@@ -189,3 +189,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:calc(var(--u)*7);h
 .circ{position:absolute;border:1px solid #fff;outline:1px solid #000;border-radius:50%;pointer-events:none}
 .par{display:flex;flex:none;border:1px solid var(--pr)}.par i{width:calc(var(--u)*10);height:calc(var(--u)*12)}
 .movp{display:grid;place-items:center;padding:calc(var(--u)*4);background:var(--gd);margin-bottom:calc(var(--u)*4)}.movc{image-rendering:pixelated;background:repeating-conic-gradient(#808080 0 25%,#c0c0c0 0 50%) 0 0/16px 16px}
+
+/* jogo: botão principal sempre à vista, onda do som e andamento */
+#folha .rol>.bt.p:last-child{position:sticky;bottom:calc(var(--u)*-6);z-index:2;margin-bottom:0;box-shadow:0 0 0 calc(var(--u)*3) var(--g0)}
+.onda{width:100%;height:calc(var(--u)*40);background:var(--gd);border:calc(var(--u)*1) solid var(--pr);display:block;margin:calc(var(--u)*3) 0}
+.rgf .par{flex:none}

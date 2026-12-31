@@ -56,12 +56,12 @@ const LE='ase,aseprite,pixil,png,gif,bmp,jpg,jpeg,webp,tga,pcx,ico,fli,flc,qoi,a
 async function comeca(){let a=null;try{a=await PAI.inicial()}catch(e){return naoAbriu(e)}if(!a||!a.bytes)inicio();ABRE(a)}
 const naoAbriu=e=>{ESPERA_=false;if(S.docs)return dica(e.message||String(e),4500);capa('<h1>Não abriu</h1><p>'+esc(e.message||e)+'</p><button class="b bt p" data-a="fecha">Voltar</button>')};
 function inicio(){document.body.classList.add('vazio');capa('<h1>Korite</h1><p>Comece um desenho novo ou abra um que já existe.</p><button class="b bt p" data-a="novo">Desenho novo</button><button class="b bt" data-a="abrir">Abrir arquivo</button><button class="b bt" data-a="fecha">Voltar para o Kothyn</button>')}
-const ACT={fecha(){sair()},novo(){novoD()},async abrir(){try{const r=await PAI.escolhe('Abrir desenho',LE);if(r&&!TEM(r.ref))await poe(r)}catch(e){naoAbriu(e)}},importa(){importaF()}};
+const ACT={fecha(){sair()},novo(){novoD()},async abrir(){try{const r=await PAI.escolhe('Abrir desenho',LE);if(r&&!TEM(r.ref))await poe(r)}catch(e){naoAbriu(e)}},importa(){importaF()},cores(){inicio();corTudoF(PAI.dirU&&PAI.dirU())}};
 /* chamadas do Kothyn */
 window.MORTO=()=>!!falhou;
 window.TEM=ref=>{const i=Object.keys(D).find(k=>D[k].ref===ref);if(!i)return false;vai(+i);return true};
 window.ABRE=a=>{if(falhou||!FER.length)return;if(a&&a.bytes)poe(a);else if(a&&ACT[a.faz])ACT[a.faz]();else if(!S.docs)inicio()};
-window.DORME=async v=>{if(v){fechaFolha(true);fechaSolto();await rascunho();await gravaG();guardaAjustes();Module.dorme=true}else{Module.dorme=false;if(Module.acorda)Module.acorda();mede();ult='';olha()}};
+window.DORME=async v=>{if(v){fechaFolha(true);fechaSolto();await rascunho();await gravaG();await gravaS();guardaAjustes();Module.dorme=true}else{Module.dorme=false;if(Module.acorda)Module.acorda();mede();ult='';olha()}};
 let nDoc=0;
 async function espDoc(antes,ms){ESPERA_=true;for(let i=0;i<ms/50;i++){await dorme(50);S=J('estado');if(S.docs>antes||S.id&&!D[S.id])return true}return false}
 async function poe(a){try{let nome=a.nome.replace(/[\/\\]/g,'_'),b=new Uint8Array(a.bytes),ext=tipoDe(nome),conv='';

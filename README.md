@@ -4,15 +4,16 @@
 
 App Android para ver e organizar arquivos do celular, do Google Drive e do GitHub, e manter projetos de jogos iguais no celular e no computador.
 
-**[Baixar o Kothyn alpha 44](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-44.apk)** (Android 11 ou mais novo)
+**[Baixar o Kothyn alpha 45](https://github.com/KrathK9722/kothyn/raw/main/apk/Kothyn-45.apk)** (Android 11 ou mais novo)
 
 ## O que mudou
 
-- Korite: trama (dithering), simetria com até 64 lados e pincéis guardados
-- Empurrar, inchar, encolher e girar pixels com o dedo
-- Cores usadas há pouco, gerador de tons, paletas do Lospec e paleta do projeto
-- Recorte pela camada de baixo, movimento pronto e Scale2x, 3x e 4x
-- Corrigido: a simetria nascia no canto, e pincéis próprios se perdiam ao fechar
+- Ver o desenho dentro da cena da Godot enquanto você mexe, e tocar na cena para abrir o sprite
+- Trocar uma cor em todos os sprites do projeto, com versão guardada antes e desfazer
+- Sons junto com a animação, no quadro que você escolher
+- Separar uma pasta misturada por tipo, na hora ou sozinho todo dia, sem nunca mexer em projetos
+- Corrigido: gravações do desenho agora ficam guardadas ao fechar o app
+- O botão principal das telas do Korite fica sempre à vista
 
 ## Como instalar
 
