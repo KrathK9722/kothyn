@@ -756,6 +756,14 @@ void Render::renderBackground(Image* image,
     tile_h = zoom.apply(tile_h);
   }
 
+  else if (zoom.apply(1) > 1) {
+    // Korite: fixed-size tiles must end on a sprite pixel edge, because
+    // the layers are composed one sprite pixel (a block) at a time.
+    const int px = zoom.apply(1);
+    tile_w = std::max(1, (tile_w + px/2) / px) * px;
+    tile_h = std::max(1, (tile_h + px/2) / px) * px;
+  }
+
   // Tile size
   if (tile_w < zoom.apply(1)) tile_w = zoom.apply(1);
   if (tile_h < zoom.apply(1)) tile_h = zoom.apply(1);

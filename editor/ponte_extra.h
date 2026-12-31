@@ -732,6 +732,7 @@ static doc::color_t rgbaDe(doc::Sprite* s, const doc::Image* im, int x, int y) {
   return q;
 }
 
+static app::Color corDe(const std::string& c);
 extern "C" {
 // Blocos da camada atual, ou null.
 EMSCRIPTEN_KEEPALIVE const char* ponte_blocos() {
@@ -1016,6 +1017,32 @@ EMSCRIPTEN_KEEPALIVE void ponte_filtro(int fase, const char* nome, const char* v
     }
   });
 }
+// Balde em tudo: troca a cor debaixo do dedo onde ela aparecer. onde: 0 camada, 1 camada em todos os quadros, 2 todas as camadas, 3 tudo.
+EMSCRIPTEN_KEEPALIVE void ponte_baldet(int x, int y, const char* cor, int onde, int tol) {
+  auto c = corDe(cor);
+  depois([=] {
+    auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
+    auto s = e ? e->sprite() : nullptr;
+    if (!s || !docAt()) return;
+    doc::color_t de = 0;
+    auto ve = [&](doc::Layer* l) {
+      auto q = l && l->isImage() && !l->isGroup() && !l->isTilemap() && l->isVisible() && l->isEditable() ? l->cel(e->frame()) : nullptr;
+      if (q && q->image() && q->bounds().contains(gfx::Point(x, y))) de = rgbaDe(s, q->image(), x - q->x(), y - q->y());
+      return doc::rgba_geta(de) > 0;
+    };
+    if (onde < 2) ve(e->layer());
+    else { auto v = s->folder()->getLayersList(); for (auto i = v.rbegin(); i != v.rend(); ++i) if (ve(*i)) break; }
+    if (!doc::rgba_geta(de)) { EM_ASM({ if (Module.baldeVazio) Module.baldeVazio(); }); return; }
+    filtroVolta();
+    filtroAplica("troca", { doc::rgba_getr(de), doc::rgba_getg(de), doc::rgba_getb(de), c.getRed(), c.getGreen(), c.getBlue(), tol, 0 }, onde);
+    if (!filtroAntes) return;
+    auto sw = filtroAntes;
+    sw->swap();
+    filtroAntes.reset();
+    if (!sw->cels.empty()) muda("Balde", [&](doc::Sprite*, Transaction& tr, DocumentApi&) { sw->swap(); tr.execute(new cmd::SwapSprite(sw)); return true; });
+    update_screen_for_document(docAt());
+  });
+}
 // Folha com todos os quadros (camada -1: o desenho inteiro) ou com os blocos do conjunto.
 EMSCRIPTEN_KEEPALIVE void ponte_folha(const char* arq, int conjunto, int cols, int pedido) {
   std::string a = arq;
@@ -1107,6 +1134,13 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_prefs() {
   auto c = [&](const char* k, const app::Color& v) { o += std::string(",\"") + k + "\":\"" + corEm(v) + "\""; };
   n("imaDaGrade", d.grid.snap()); c("corGrade", d.grid.color()); n("forcaGrade", d.grid.opacity()); c("corPixel", d.pixelGrid.color()); n("forcaPixel", d.pixelGrid.opacity());
   n("fundo", int(d.bg.type())); n("fundoZoom", d.bg.zoom()); c("fundo1", d.bg.color1()); c("fundo2", d.bg.color2());
+  n("autoGrade", d.grid.autoOpacity()); n("autoPixel", d.pixelGrid.autoOpacity());
+  if (auto e = UIContext::instance()->activeEditor()) {            // para a foto da câmera ficar igual ao desenho parado
+    auto v = ui::View::getView(e);
+    auto q = v ? v->viewportBounds() : e->bounds();
+    o += ",\"vista\":[" + std::to_string(q.x) + "," + std::to_string(q.y) + "," + std::to_string(q.w) + "," + std::to_string(q.h) + "]";
+    n("sim", Preferences::instance().symmetryMode.enabled() ? int(d.symmetry.mode()) : 0); n("simX", d.symmetry.xAxis()); n("simY", d.symmetry.yAxis());
+  }
   n("desfazMB", g.undo.sizeLimit()); n("desfazVai", g.undo.gotoModified()); n("desfazLivre", g.undo.allowNonlinearHistory());
   n("volta", g.general.rewindOnStop()); n("selOpaca", g.selection.autoOpaque()); n("selFica", g.selection.keepSelectionAfterClear()); n("pisca", g.experimental.flashLayer()); n("pincel", int(g.editor.brushPreview()));
   return da(o + "}");
@@ -1143,8 +1177,63 @@ EMSCRIPTEN_KEEPALIVE void ponte_pref(const char* qual, const char* valor) {
   });
 }
 
+// O que a ferramenta de agora tem além dos botões de baixo.
+extern "C" {
+EMSCRIPTEN_KEEPALIVE const char* ponte_ferr() {
+  if (!pronto()) return da("null");
+  auto t = App::instance()->activeTool();
+  if (!t) return da("null");
+  auto& g = Preferences::instance();
+  auto& p = g.tool(t);
+  auto i = t->getInk(0);
+  auto f = t->getPointShape(0);
+  std::string o = "{\"x\":0";
+  auto n = [&](const char* k, int v) { o += std::string(",\"") + k + "\":" + std::to_string(v); };
+  if ((i->isPaint() || i->isEffect()) && !f->isFloodFill() && p.brush.size() > 1 && int(p.brush.type()) > 0) n("angulo", p.brush.angle());
+  if (f->isSpray()) { n("sprayL", p.spray.width()); n("sprayV", p.spray.speed()); }
+  if (f->isFloodFill()) { n("baldeG", int(p.floodfill.stopAtGrid())); n("baldeR", int(p.floodfill.referTo())); }
+  if (i->isSelection()) { n("selM", int(g.selection.mode())); n("selO", g.selection.opaque()); n("selR", int(g.selection.rotationAlgorithm())); n("selP", g.selection.pivotVisibility()); }
+  if (i->isEyedropper()) { n("gotaC", int(g.eyedropper.channel())); n("gotaA", int(g.eyedropper.sample())); }
+  if (i->isCelMovement()) n("moveA", g.editor.autoSelectLayer());
+  if (i->isPaint() && p.ink() == app::tools::InkType::SHADING) {
+    o += ",\"tons\":[";
+    bool v = false;
+    for (auto& c : App::instance()->contextBar()->shadeColors()) { if (v) o += ','; v = true; o += std::to_string(c.getIndex()); }
+    o += "]";
+  }
+  return da(o + "}");
+}
+EMSCRIPTEN_KEEPALIVE void ponte_ferr_poe(const char* qual, const char* valor) {
+  std::string q = qual, tx = valor;
+  depois([q, tx] {
+    auto t = pronto() ? App::instance()->activeTool() : nullptr;
+    if (!t) return;
+    auto& g = Preferences::instance();
+    auto& p = g.tool(t);
+    int v = std::atoi(tx.c_str());
+#define POE(op) op(static_cast<std::decay_t<decltype(op())>>(v))
+    if (q == "angulo") p.brush.angle(v);
+    else if (q == "sprayL") p.spray.width(std::max(1, v));
+    else if (q == "sprayV") p.spray.speed(std::max(1, v));
+    else if (q == "baldeG") POE(p.floodfill.stopAtGrid);
+    else if (q == "baldeR") POE(p.floodfill.referTo);
+    else if (q == "selM") POE(g.selection.mode);
+    else if (q == "selO") g.selection.opaque(v != 0);
+    else if (q == "selR") POE(g.selection.rotationAlgorithm);
+    else if (q == "selP") g.selection.pivotVisibility(v != 0);
+    else if (q == "gotaC") POE(g.eyedropper.channel);
+    else if (q == "gotaA") POE(g.eyedropper.sample);
+    else if (q == "moveA") g.editor.autoSelectLayer(v != 0);
+    else if (q == "tons") { app::Shade s; for (int k : numeros(tx)) s.push_back(app::Color::fromIndex(k)); App::instance()->contextBar()->setShadeColors(s); }
+#undef POE
+    if (q != "tons") App::instance()->contextBar()->updateForActiveTool();
+  });
+}
+}
+
 // ---------- alpha 44: trama, empurrar pixels, Scale2x, movimento, cores e pincéis ----------
 EMSCRIPTEN_KEEPALIVE void ponte_trama(int n) { depois([n] { app::tools::dither_level = n; }); }
+EMSCRIPTEN_KEEPALIVE void ponte_trama2(int n) { depois([n] { app::tools::dither_two = n != 0; }); }
 EMSCRIPTEN_KEEPALIVE int ponte_trama_at() { return app::tools::dither_level; }
 }
 static struct { doc::ImageRef im; gfx::Rect r; std::vector<float> u, v; doc::CelData* d = nullptr; } EMP;

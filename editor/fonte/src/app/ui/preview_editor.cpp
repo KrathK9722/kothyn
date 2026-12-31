@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2016  David Capello
 //
@@ -27,6 +28,8 @@
 #include "app/ui/toolbar.h"
 #include "app/ui_context.h"
 #include "base/bind.h"
+#include <algorithm>
+#include <cmath>
 #include "doc/sprite.h"
 #include "gfx/rect.h"
 #include "ui/base.h"
@@ -177,7 +180,7 @@ private:
 };
 
 PreviewEditorWindow::PreviewEditorWindow()
-  : Window(WithTitleBar, "Preview")
+  : Window(WithTitleBar, "Prévia")
   , m_docView(NULL)
   , m_centerButton(new MiniCenterButton())
   , m_playButton(new MiniPlayButton())
@@ -371,8 +374,7 @@ void PreviewEditorWindow::updateUsingEditor(Editor* editor)
 
   m_centerButton->setSelected(autoScroll);
   if (autoScroll) {
-    gfx::Point centerPoint = editor->getVisibleSpriteBounds().center();
-    miniEditor->centerInSpritePoint(centerPoint);
+    fitSprite(miniEditor);
 
     saveScrollPref();
   }
@@ -420,8 +422,35 @@ void PreviewEditorWindow::onScrollChanged(Editor* miniEditor)
   }
 }
 
+// Korite: the whole sprite, as big as the window allows with square pixels.
+void PreviewEditorWindow::fitSprite(Editor* miniEditor)
+{
+  View* view = View::getView(miniEditor);
+  doc::Sprite* sprite = miniEditor->sprite();
+  if (!view || !sprite || m_fitting)
+    return;
+
+  gfx::Rect vp = view->viewportBounds();
+  if (vp.w < 1 || vp.h < 1)
+    return;
+
+  double scale = std::min(double(vp.w) / sprite->width(), double(vp.h) / sprite->height());
+  render::Zoom zoom = (scale >= 1.0 ? render::Zoom(int(scale), 1):
+                                      render::Zoom(1, int(std::ceil(1.0 / scale))));
+  m_fitting = true;
+  if (miniEditor->zoom() != zoom) {
+    miniEditor->setZoom(zoom);
+    miniEditor->updateEditor();
+  }
+  miniEditor->centerInSpritePoint(gfx::Point(sprite->width()/2, sprite->height()/2));
+  m_fitting = false;
+}
+
 void PreviewEditorWindow::onZoomChanged(Editor* miniEditor)
 {
+  if (m_fitting)
+    return;
+  uncheckCenterButton();
   saveScrollPref();
 }
 

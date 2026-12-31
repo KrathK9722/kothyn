@@ -15,7 +15,10 @@
 #include "app/tools/ink.h"
 #include "app/tools/tool_loop.h"
 #include "app/util/wrap_value.h"
+#include "doc/brush.h"
 #include "doc/image.h"
+#include "doc/layer.h"
+#include "doc/sprite.h"
 
 namespace app {
 namespace tools {
@@ -24,6 +27,23 @@ using namespace doc;
 using namespace filters;
 
 int dither_level = 0;
+bool dither_two = true;
+
+// The secondary color fills the holes only with inks that really paint a color.
+static bool dither_fills(ToolLoop* loop)
+{
+  Ink* ink = loop->getInk();
+  if (!dither_two || !ink->isPaint() || ink->isEraser() || ink->isShading() || ink->isEffect() ||
+      loop->getBrush()->type() == kImageBrushType)
+    return false;
+  color_t c = loop->getSecondaryColor();
+  switch (loop->sprite()->pixelFormat()) {
+    case IMAGE_RGB: return rgba_geta(c) > 0;
+    case IMAGE_GRAYSCALE: return graya_geta(c) > 0;
+    case IMAGE_INDEXED: return loop->getLayer()->isBackground() || c != loop->sprite()->transparentColor();
+  }
+  return false;
+}
 
 // Paints only some pixels of the line, following an ordered 4x4 pattern
 // fixed to the sprite.
@@ -35,9 +55,17 @@ static void dither_hline(int x1, int y, int x2, ToolLoop* loop)
   }
   static const int bayer[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 }, { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
   gfx::Point o = (loop->getInk()->needsCelCoordinates() ? loop->getCelOrigin(): gfx::Point(0, 0));
-  for (int x=x1; x<=x2; ++x)
+  const bool fills = dither_fills(loop);
+  const color_t first = loop->getPrimaryColor();
+  for (int x=x1; x<=x2; ++x) {
     if (bayer[(y+o.y) & 3][(x+o.x) & 3] < dither_level)
       loop->getInk()->inkHline(x, y, x, loop);
+    else if (fills) {
+      loop->setPrimaryColor(loop->getSecondaryColor());
+      loop->getInk()->inkHline(x, y, x, loop);
+      loop->setPrimaryColor(first);
+    }
+  }
 }
 
 void PointShape::doInkHline(int x1, int y, int x2, ToolLoop* loop)

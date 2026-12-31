@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016  David Capello
 // LibreSprite | Copyright (C) 2021-2026  LibreSprite contributors
 //
@@ -1949,6 +1950,16 @@ Shade ContextBar::getShade() const
 doc::Remap* ContextBar::createShadeRemap(bool left)
 {
   return m_inkShades->createShadeRemap(left);
+}
+
+void ContextBar::setShadeColors(const Shade& shade)
+{
+  m_inkShades->setShade(shade);
+}
+
+Shade ContextBar::shadeColors() const
+{
+  return m_inkShades->getShade();
 }
 
 void ContextBar::reverseShadeColors()

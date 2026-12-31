@@ -17,6 +17,8 @@ namespace app {
     // Converts a point to a shape to be drawn
     // Korite: 0 paints everything, 1 to 15 paints that many pixels of each 16.
     extern int dither_level;
+    // Paints the other pixels with the secondary color.
+    extern bool dither_two;
 
     class PointShape {
     public:

@@ -2,7 +2,7 @@
 
 **Este editor usa o código do [LibreSprite](https://github.com/LibreSprite/LibreSprite) 1.3, com modificações.** O LibreSprite é software livre sob a licença GNU GPL versão 2, criado a partir do Aseprite de David Capello (2001 a 2016) e mantido pelos [colaboradores do LibreSprite](fonte/CONTRIBUTORS.md) (2016 a 2026). O Kothyn não é um projeto oficial do LibreSprite nem do Aseprite.
 
-Esta pasta tem o código completo do editor que vem no Kothyn alpha 45, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
+Esta pasta tem o código completo do editor que vem no Kothyn alpha 46, sob a mesma licença: [GPLv2](LICENSE.txt). Vem sem garantia. O restante do aplicativo Kothyn não faz parte desta pasta.
 
 ## O que é de quem
 
@@ -49,6 +49,7 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 45, sob a me
 - `fonte/src/app/task_manager.h`
 - `fonte/src/app/tiles.cpp`
 - `fonte/src/app/tiles.h`
+- `fonte/src/app/tools/ink_type.h`
 - `fonte/src/app/tools/point_shape.cpp`
 - `fonte/src/app/tools/point_shape.h`
 - `fonte/src/app/tools/stroke.h`
@@ -56,6 +57,8 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 45, sob a me
 - `fonte/src/app/tools/symmetry.h`
 - `fonte/src/app/transaction.cpp`
 - `fonte/src/app/transaction.h`
+- `fonte/src/app/ui/context_bar.cpp`
+- `fonte/src/app/ui/context_bar.h`
 - `fonte/src/app/ui/devconsole_view.cpp`
 - `fonte/src/app/ui/editor/editor.cpp`
 - `fonte/src/app/ui/editor/play_state.cpp`
@@ -63,6 +66,8 @@ Esta pasta tem o código completo do editor que vem no Kothyn alpha 45, sob a me
 - `fonte/src/app/ui/editor/tool_loop_impl.cpp`
 - `fonte/src/app/ui/main_window.cpp`
 - `fonte/src/app/ui/main_window.h`
+- `fonte/src/app/ui/preview_editor.cpp`
+- `fonte/src/app/ui/preview_editor.h`
 - `fonte/src/app/ui/timeline.cpp`
 - `fonte/src/app/ui/timeline.h`
 - `fonte/src/app/util/create_cel_copy.cpp`

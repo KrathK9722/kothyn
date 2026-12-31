@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite
 // Copyright (C) 2001-2015  David Capello
 //
@@ -22,7 +23,9 @@ namespace tools {
   };
 
   inline bool inkHasOpacity(InkType inkType) {
-    return (inkType == InkType::ALPHA_COMPOSITING ||
+    // Korite: the simple ink follows the opacity too.
+    return (inkType == InkType::SIMPLE ||
+            inkType == InkType::ALPHA_COMPOSITING ||
             inkType == InkType::LOCK_ALPHA);
   }
 

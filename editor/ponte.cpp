@@ -475,6 +475,10 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_estado() {
     n("pixel", p.freehandAlgorithm() == app::tools::FreehandAlgorithm::PIXEL_PERFECT);
   }
   n("previa", App::instance()->mainWindow()->getPreviewEditor()->isPreviewEnabled());
+  if (auto w = App::instance()->mainWindow()->getPreviewEditor(); w->isPreviewEnabled() && w->isVisible()) {
+    auto r = w->bounds();
+    o += ",\"previaR\":[" + std::to_string(r.x) + "," + std::to_string(r.y) + "," + std::to_string(r.w) + "," + std::to_string(r.h) + "]";
+  }
   if (ColorBar::instance()) {
     o += ",\"cor\":"; aspas(o, hex(ColorBar::instance()->getFgColor()));
     o += ",\"corFundo\":"; aspas(o, hex(ColorBar::instance()->getBgColor()));

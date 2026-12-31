@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    | Copyright (C) 2001-2016  David Capello
 // LibreSprite | Copyright (C) 2026       LibreSprite contributors
 //
@@ -63,6 +64,8 @@ namespace app {
 
     doc::Remap* createShadeRemap(bool left);
     void reverseShadeColors();
+    void setShadeColors(const Shade& shade);  // Korite
+    Shade shadeColors() const;
     Shade getShade() const;
 
     void setInkType(tools::InkType type);
