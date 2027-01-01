@@ -527,6 +527,10 @@ EMSCRIPTEN_KEEPALIVE void ponte_grava(const char* arq, int copia, int pedido) {
 EMSCRIPTEN_KEEPALIVE void ponte_limpo() {       // já está guardado no projeto
   if (auto d = pronto() ? UIContext::instance()->activeDocument() : nullptr) d->markAsSaved();
 }
+// O motor escreveu, mas o arquivo não chegou ao celular: o desenho volta a contar como não guardado.
+EMSCRIPTEN_KEEPALIVE void ponte_sujo() {
+  if (auto d = pronto() ? UIContext::instance()->activeDocument() : nullptr) d->impossibleToBackToSavedState();
+}
 EMSCRIPTEN_KEEPALIVE void ponte_config() {      // passa os ajustes para o disco da memória
   if (!pronto()) return;
   Preferences::instance().save();
@@ -843,4 +847,5 @@ EMSCRIPTEN_KEEPALIVE void ponte_escala(int n) {
 }
 }
 
+namespace app { extern bool shell_no_finger; }
 #include "ponte_extra.h"

@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // SHE library
 // Copyright (C) 2021 LibreSprite contributors
 //
@@ -75,6 +76,7 @@ namespace she {
         int m_restoredHeight;
         bool m_isFullscreen = false;
         bool m_dirty = true;
+        int m_rowsBegin = 0, m_rowsEnd = 0;
     };
 
     extern SDL2Display* unique_display;

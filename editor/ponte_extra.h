@@ -1112,6 +1112,14 @@ EMSCRIPTEN_KEEPALIVE const char* ponte_fatias() {
   return da(o + "]");
 }
 // Onde o desenho está na tela: [x, y, zoom] e a seleção [x, y, l, a] em pixels do desenho.
+EMSCRIPTEN_KEEPALIVE void ponte_dedo(int tem) {  // sem dedo na tela, a prévia do pincel não fica no último toque
+  app::shell_no_finger = !tem;
+  if (tem) return;
+  depois([] { auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr; if (e && e->brushPreview().onScreen()) e->brushPreview().hide(); });
+}
+EMSCRIPTEN_KEEPALIVE void ponte_refaz() {       // redesenha a tela inteira do zero
+  if (pronto()) ui::Manager::getDefault()->invalidate();
+}
 EMSCRIPTEN_KEEPALIVE const char* ponte_lugar() {
   auto e = pronto() ? UIContext::instance()->activeEditor() : nullptr;
   if (!e || !e->sprite()) return da("null");

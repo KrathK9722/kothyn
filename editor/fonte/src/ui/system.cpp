@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite UI Library
 // Copyright (C) 2001-2016  David Capello
 //
@@ -199,6 +200,9 @@ CursorType get_mouse_cursor()
 
 void set_mouse_cursor(CursorType type)
 {
+  // Korite: with fingers there is no arrow to show over the borders.
+  if (type >= kSizeNSCursor && type <= kSizeNWCursor)
+    type = kNoCursor;
   if (mouse_cursor_type == type)
     return;
 

@@ -139,7 +139,7 @@ function classica(){if(!Module._ponte_paineis||!FER.length)return;const T=lay().
 function pegaT(){let a=$('#pegat');const on=PAINEIS&64&&!S.janela;if(!a){a=E('div','puxa');a.id='pegat';palco.append(a);puxa(a,'tempo')}a.hidden=!on;if($('#novac'))$('#novac').hidden=!on||!S.docs;if(!on)return;const l=lay().tempo.l,r=rcP('tempo'),o=palco.getBoundingClientRect(),v=l==='e'||l==='d';if(!$('#novac')){const b=E('button','b',ic('soma')+'<span>Nova</span>');b.id='novac';b.setAttribute('aria-label','Nova camada, pasta ou quadro');b.onclick=()=>desce(b,adiciona());palco.append(b)}
  const nv=$('#novac'),U=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--u'))||1;nv.style.cssText='right:'+(o.right-r.right+U*2)+'px;top:'+(r.top-o.top+U*1)+'px;height:'+U*13+'px';{const w=S.previaR,k=palco.clientWidth/Module.telaL,a=nv.getBoundingClientRect(),x=a.left-o.left,y=a.top-o.top;nv.style.visibility=w&&w[0]*k<x+a.width&&(w[0]+w[2])*k>x&&w[1]*k<y+a.height&&(w[1]+w[3])*k>y?'hidden':''}
  a.className='puxa '+(v?'w':'h');a.style.left=(v?(l==='e'?r.right:r.left)-o.left:r.left-o.left+r.width/2)+'px';a.style.top=(v?r.top-o.top+r.height/2:(l==='c'?r.bottom:r.top)-o.top)+'px'}
-addEventListener('resize',()=>{fechaSolto();if(!$('#arr').hidden)arruma(false);tela();setTimeout(()=>{if(S.docs)camera()},260)});
+addEventListener('resize',()=>{fechaSolto();refaz_();if(!$('#arr').hidden)arruma(false);tela();setTimeout(()=>{if(S.docs)camera()},260)});
 /* a alça de Camadas e quadros fica sempre à mão */
 function pega(){for(const p of['tempo','ferr','cores']){const q=$(IDP[p]),l=lay()[p].l;let a=q.querySelector(':scope>.puxa');if(!a){a=E('div','puxa');q.append(a);puxa(a,p)}a.className='puxa '+(l==='b'?'h t':l==='c'?'h b':l==='e'?'w e':'w d')}}
 function puxa(a,p,fim){a.onpointerdown=e=>{e.preventDefault();e.stopPropagation();a.setPointerCapture(e.pointerId);const T=lay()[p],l=T.l,v=l==='e'||l==='d',r=rcP(p),ini=v?r.width:r.height,x0=e.clientX,y0=e.clientY,rem=parseFloat(getComputedStyle(document.documentElement).fontSize);let ult_=T.n;
@@ -367,7 +367,7 @@ const DEDOS=new Map();let G=null,ultT={t:0,x:0,y:0};
 let BD=0;const baldeP=(t,p)=>{if(t===1){BD=0;NADA=0;if(S.ferramenta!=='paint_bucket'||!LAY.balde||P('onde',p[0],p[1])!==1)return false;const L=J('lugar');if(!L||!S.cor)return false;BD=1;P('baldet',Math.floor((p[0]-L[0])/L[2]),Math.floor((p[1]-L[1])/L[2]),S.cor,LAY.balde,S.tolerancia||0);setTimeout(()=>{ult='';olha()},120);return true}if(!BD)return false;if(t===2)BD=0;return true};
 let NADA=0;Module.baldeVazio=()=>{NADA=1;dica('Toque em cima de uma cor do desenho',2000)};
 const ptr=(t,p,b,pr,cn)=>{if(LQ)return lqP(t,p);p=naGuia(t,p,b,pr,cn);if(!p)return;if(!G||G.onde===1)info(p,t);return b!==2&&(tocaB(t,p)||baldeP(t,p)||degP(t,p))||P('ponteiro',t,p[0],p[1],b,pr||1,cn?1:0,0)};
-cv.addEventListener('pointerdown',e=>{e.preventDefault();e.stopImmediatePropagation();if(falhou||!S)return;try{cv.setPointerCapture(e.pointerId)}catch(x){}fechaSolto();const p=pos(e);DEDOS.set(e.pointerId,{p,x:e.clientX,y:e.clientY});
+cv.addEventListener('pointerdown',e=>{e.preventDefault();e.stopImmediatePropagation();if(falhou||!S)return;P('dedo',1);try{cv.setPointerCapture(e.pointerId)}catch(x){}fechaSolto();const p=pos(e);DEDOS.set(e.pointerId,{p,x:e.clientX,y:e.clientY});
  if(DEDOS.size===1&&MIRA&&P('onde',p[0],p[1])===1){G={id:e.pointerId,p,mira:1,dedos:1,t0:performance.now(),andou:0,onde:1};return}
  if(DEDOS.size===1){const onde=P('onde',p[0],p[1]),caneta=e.pointerType==='pen',rato=e.pointerType==='mouse';ptr(0,p,0,e.pressure,caneta);
   G={id:e.pointerId,p,x:e.clientX,y:e.clientY,t0:performance.now(),onde,caneta,b:e.button===2?2:1,baixo:false,dedos:1,ini:p};
@@ -390,7 +390,9 @@ cv.addEventListener('pointermove',e=>{e.preventDefault();e.stopImmediatePropagat
    else{let z=0;const f=G.base.z*d/G.base.d;if(Math.abs(d/G.base.d-1)>.08||G.zz){z=nivel(f);G.zz=1;if(z===G.uz)z=0;else G.uz=z}P('vista',Math.round(mx),Math.round(my),dx,dy,z);G.base.mx+=dx;G.base.my+=dy}}
   else{G.ry=(G.ry||0)+dy;const q=26*dpr();if(Math.abs(G.ry)>q){P('roda',Math.round(mx),Math.round(my),0,G.ry>0?-1:1);G.ry=0}G.base.mx=mx;G.base.my=my}}},true);
 const nivel=f=>f>=1?Math.min(64,Math.round(f)):1/Math.min(16,Math.round(1/f));
-function solta(e){e.preventDefault();e.stopImmediatePropagation();const D=DEDOS.get(e.pointerId);if(!D)return;DEDOS.delete(e.pointerId);if(!G)return;const g=G;
+/* tela inteira redesenhada assim que a mão para: nenhum pedaço velho fica para trás */
+let tRef;const refaz_=()=>{clearTimeout(tRef);tRef=setTimeout(()=>{if(G||V||DEDOS.size)return refaz_();if(S.docs)P('refaz')},260)};
+function solta(e){e.preventDefault();e.stopImmediatePropagation();const D=DEDOS.get(e.pointerId);if(!D)return;DEDOS.delete(e.pointerId);refaz_();if(e.pointerType==='touch'&&!DEDOS.size)setTimeout(()=>{if(!DEDOS.size)P('dedo',0)},30);if(!G)return;const g=G;
  if(DEDOS.size){baseia();return}clearTimeout(g.lg);G=null;if(V)vooFim(g.mxu,g.myu);const dt=performance.now()-g.t0;
  if(g.dedos>1){if(e.type!=='pointercancel'&&GE().dedos&&g.andou<10*dpr()&&dt<420){if(g.dedos===2){if(S.desfaz){manda('Undo');dica('Desfeito',900)}}else if(S.refaz){manda('Redo');dica('Refeito',900)}}setTimeout(olha,60);return}
  if(g.mira){setTimeout(olha,60);return}
@@ -425,9 +427,11 @@ async function guarda(){if(!S.docs)return false;const o=D[S.id];if(!o||!o.ref||o
 /* o motor escreve no disco da memória; daqui os bytes vão para o Kothyn, que guarda a versão anterior antes */
 function pede(p,copia){return new Promise((ok,no)=>{const n=++nGrava;GRAVA[n]=r=>r?ok():no(Error('O editor não conseguiu escrever o arquivo.'));P('grava',p,copia?1:0,n)})}
 const quando=p=>{try{return +FS.stat(p).mtime}catch(e){return 0}};
-async function grava(o){try{FS.unlink(o.p)}catch(e){}await pede(o.p,false);if(!quando(o.p))throw Error('Nada foi guardado.');const r=await PAI.salva({ref:o.ref,nome:o.nome,bytes:FS.readFile(o.p)});if(r&&r.nome){o.nome=r.nome;o.ref=r.ref}P('limpo');guardaAjustes()}
+async function grava(o){try{FS.unlink(o.p)}catch(e){}await pede(o.p,false);if(!quando(o.p))throw Error('Nada foi guardado.');let r;try{r=await PAI.salva({ref:o.ref,nome:o.nome,bytes:FS.readFile(o.p)})}catch(e){naoFoi();throw e}if(r&&r.nome){o.nome=r.nome;o.ref=r.ref}P('limpo');guardaAjustes()}
+/* não chegou ao celular: conta como não guardado, avisa ao sair e fica no rascunho */
+const naoFoi=()=>{P('sujo');ult='';setTimeout(()=>{olha();rascunho()},250)};
 const QUER=new Map(); /* caminhos que o próprio motor vai escrever */
-async function vigia(){for(const [p,q] of QUER){const m=quando(p);if(!m||S.janela&&Date.now()-q.t<600)continue;QUER.delete(p);SALVA_=1;try{const o=D[q.doc]||{},r=await PAI.salva({ref:o.novo?'':o.ref,nome:q.nome,bytes:FS.readFile(p),copia:q.copia,onde:true});if(!q.copia){if(o.novo)PAI.rascunho(o.ref,null);D[q.doc]={ref:r.ref,nome:r.nome||q.nome,p};P('limpo')}dica('Guardado: '+(r&&r.nome||q.nome),3000)}catch(e){if(e)dica(e.message||String(e),4200)}SALVA_=0;ult='';olha()}for(const [p,q] of QUER)if(Date.now()-q.t>90000)QUER.delete(p)}
+async function vigia(){for(const [p,q] of QUER){const m=quando(p);if(!m||S.janela&&Date.now()-q.t<600)continue;QUER.delete(p);SALVA_=1;try{const o=D[q.doc]||{},r=await PAI.salva({ref:o.novo?'':o.ref,nome:q.nome,bytes:FS.readFile(p),copia:q.copia,onde:true});if(!q.copia){if(o.novo)PAI.rascunho(o.ref,null);D[q.doc]={ref:r.ref,nome:r.nome||q.nome,p};P('limpo')}dica('Guardado: '+(r&&r.nome||q.nome),3000)}catch(e){if(!q.copia)naoFoi();if(e)dica(e.message||String(e),4200)}SALVA_=0;ult='';olha()}for(const [p,q] of QUER)if(Date.now()-q.t>90000)QUER.delete(p)}
 const TEMPL={Palette:1};
 const TIT={'Save Copy As':'Exportar','Save As':'Guardar como','Save File':'Guardar','Open Sprite':'Abrir desenho','Open':'Abrir','Load Palette':'Abrir paleta','Save Palette':'Guardar paleta','Load .msk File':'Abrir seleção','Save .msk File':'Guardar seleção','Select JSON File':'Dados em JSON','Select Texture File':'Imagem da folha de sprites'};
 async function escolheArquivo(tit,ini,exts,salvar,tam){const orig=tit;tit=TIT[tit]||tit;const lista=exts.split(/[,;]/).filter(Boolean);

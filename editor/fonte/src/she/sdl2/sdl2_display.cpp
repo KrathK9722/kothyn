@@ -7,6 +7,7 @@
 
 
 #ifdef HAVE_CONFIG_H
+#include <algorithm>
 #include "config.h"
 #endif
 
@@ -248,7 +249,8 @@ namespace she {
       #ifdef KOTHYN_TWO_BUFFERS
       auto texture = static_cast<SDL2Surface*>(m_doublebuffer)->getTexture(nullptr);
       #else
-      SDL_Rect empty{0, 0, 0, 0};
+      SDL_Rect empty{0, m_rowsBegin, m_surface->width(), std::max(0, m_rowsEnd - m_rowsBegin)};
+      m_rowsBegin = m_rowsEnd = 0;
       auto texture = static_cast<SDL2Surface*>(m_surface)->getTexture(&empty);
       #endif
       SDL_RenderCopy(m_renderer, texture, nullptr, nullptr);
@@ -270,7 +272,15 @@ namespace she {
 
     SDL_Rect rect {bounds.x, bounds.y, bounds.w, bounds.h};
     if (m_renderer) {
-      static_cast<SDL2Surface*>(m_surface)->getTexture(&rect);
+      // Korite: a tall and narrow piece reached the screen out of place in
+      // some phones. The pieces are joined here and present() sends only
+      // whole rows, straight from the memory, in one time.
+      int y2 = std::min(m_surface->height(), rect.y + rect.h);
+      int y1 = std::max(0, rect.y);
+      if (y2 > y1) {
+        if (m_rowsEnd <= m_rowsBegin) { m_rowsBegin = y1; m_rowsEnd = y2; }
+        else { m_rowsBegin = std::min(m_rowsBegin, y1); m_rowsEnd = std::max(m_rowsEnd, y2); }
+      }
       return;
     }
 

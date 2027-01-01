@@ -1,3 +1,4 @@
+// Arquivo do LibreSprite modificado para o editor de sprites do Kothyn em 12/2026. O que mudou: ../mudancas-no-libresprite.diff
 // Aseprite    - Copyright (C) 2001-2016  David Capello
 // LibreSprite - Copyright (C) 2021       LibreSprite contributors
 //
@@ -79,10 +80,14 @@ color_t BrushPreview::getBrushColor(Sprite* sprite, Layer* layer)
 // Draws the brush cursor in the specified absolute mouse position
 // given in 'pos' param.  Warning: You should clean the cursor before
 // to use this routine with other editor.
+bool shell_no_finger = false;   // Korite: nobody is touching, so there is nothing to preview
+
 void BrushPreview::show(const gfx::Point& screenPos)
 {
   if (m_onScreen)
     hide();
+  if (shell_no_finger)
+    return;
 
   app::Document* document = m_editor->document();
   Sprite* sprite = m_editor->sprite();

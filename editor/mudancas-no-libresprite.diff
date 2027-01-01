@@ -3017,6 +3017,25 @@ index 1a21d13..c762943 100644
    , m_label(">")
    , m_entry(new CommmandEntry)
  {
+diff --git a/src/app/ui/editor/brush_preview.cpp b/src/app/ui/editor/brush_preview.cpp
+index 2989aa5..995a65e 100644
+--- a/src/app/ui/editor/brush_preview.cpp
++++ b/src/app/ui/editor/brush_preview.cpp
+@@ -79,10 +79,14 @@ color_t BrushPreview::getBrushColor(Sprite* sprite, Layer* layer)
+ // Draws the brush cursor in the specified absolute mouse position
+ // given in 'pos' param.  Warning: You should clean the cursor before
+ // to use this routine with other editor.
++bool shell_no_finger = false;   // Korite: nobody is touching, so there is nothing to preview
++
+ void BrushPreview::show(const gfx::Point& screenPos)
+ {
+   if (m_onScreen)
+     hide();
++  if (shell_no_finger)
++    return;
+ 
+   app::Document* document = m_editor->document();
+   Sprite* sprite = m_editor->sprite();
 diff --git a/src/app/ui/editor/editor.cpp b/src/app/ui/editor/editor.cpp
 index 6452957..51362b7 100644
 --- a/src/app/ui/editor/editor.cpp
@@ -5217,10 +5236,18 @@ index 6687c7d..8ee1bf9 100644
      // On MacOS X we need the EventQueue before the creation of the
      // System. E.g. when we double-click a file an Event to open that
 diff --git a/src/she/sdl2/sdl2_display.cpp b/src/she/sdl2/sdl2_display.cpp
-index c7c4a39..a18cab9 100644
+index c7c4a39..ca08874 100644
 --- a/src/she/sdl2/sdl2_display.cpp
 +++ b/src/she/sdl2/sdl2_display.cpp
-@@ -222,7 +222,7 @@ namespace she {
+@@ -6,6 +6,7 @@
+ 
+ 
+ #ifdef HAVE_CONFIG_H
++#include <algorithm>
+ #include "config.h"
+ #endif
+ 
+@@ -222,7 +223,7 @@ namespace she {
      m_surface = newSurface;
      she::sdl::screen = newSurface;
  
@@ -5229,7 +5256,7 @@ index c7c4a39..a18cab9 100644
      newSurface = new SDL2Surface(width() / m_scale, height() / m_scale, SDL2Surface::DeleteAndDestroy);
      if (m_doublebuffer) {
        m_doublebuffer->blitTo(newSurface, 0, 0, 0, 0, width(), height());
-@@ -244,7 +244,7 @@ namespace she {
+@@ -244,10 +245,11 @@ namespace she {
      m_dirty = false;
  
      if (m_renderer) {
@@ -5237,7 +5264,41 @@ index c7c4a39..a18cab9 100644
 +      #ifdef KOTHYN_TWO_BUFFERS
        auto texture = static_cast<SDL2Surface*>(m_doublebuffer)->getTexture(nullptr);
        #else
-       SDL_Rect empty{0, 0, 0, 0};
+-      SDL_Rect empty{0, 0, 0, 0};
++      SDL_Rect empty{0, m_rowsBegin, m_surface->width(), std::max(0, m_rowsEnd - m_rowsBegin)};
++      m_rowsBegin = m_rowsEnd = 0;
+       auto texture = static_cast<SDL2Surface*>(m_surface)->getTexture(&empty);
+       #endif
+       SDL_RenderCopy(m_renderer, texture, nullptr, nullptr);
+@@ -269,7 +271,15 @@ namespace she {
+ 
+     SDL_Rect rect {bounds.x, bounds.y, bounds.w, bounds.h};
+     if (m_renderer) {
+-      static_cast<SDL2Surface*>(m_surface)->getTexture(&rect);
++      // Korite: a tall and narrow piece reached the screen out of place in
++      // some phones. The pieces are joined here and present() sends only
++      // whole rows, straight from the memory, in one time.
++      int y2 = std::min(m_surface->height(), rect.y + rect.h);
++      int y1 = std::max(0, rect.y);
++      if (y2 > y1) {
++        if (m_rowsEnd <= m_rowsBegin) { m_rowsBegin = y1; m_rowsEnd = y2; }
++        else { m_rowsBegin = std::min(m_rowsBegin, y1); m_rowsEnd = std::max(m_rowsEnd, y2); }
++      }
+       return;
+     }
+ 
+diff --git a/src/she/sdl2/sdl2_display.h b/src/she/sdl2/sdl2_display.h
+index 4dff341..1f0af46 100644
+--- a/src/she/sdl2/sdl2_display.h
++++ b/src/she/sdl2/sdl2_display.h
+@@ -75,6 +75,7 @@ namespace she {
+         int m_restoredHeight;
+         bool m_isFullscreen = false;
+         bool m_dirty = true;
++        int m_rowsBegin = 0, m_rowsEnd = 0;
+     };
+ 
+     extern SDL2Display* unique_display;
 diff --git a/src/she/sdl2/she.cpp b/src/she/sdl2/she.cpp
 index 7bec713..d352d8f 100644
 --- a/src/she/sdl2/she.cpp
@@ -5422,6 +5483,20 @@ index 3336913..dd42320 100644
  
          // As this kPaintMessage's rectangle was updated, we can
          // remove it from "m_invalidRegion".
+diff --git a/src/ui/system.cpp b/src/ui/system.cpp
+index fb2b4ce..4fc07c1 100644
+--- a/src/ui/system.cpp
++++ b/src/ui/system.cpp
+@@ -199,6 +199,9 @@ CursorType get_mouse_cursor()
+ 
+ void set_mouse_cursor(CursorType type)
+ {
++  // Korite: with fingers there is no arrow to show over the borders.
++  if (type >= kSizeNSCursor && type <= kSizeNWCursor)
++    type = kNoCursor;
+   if (mouse_cursor_type == type)
+     return;
+ 
 diff --git a/src/ui/window.cpp b/src/ui/window.cpp
 index 94b19cc..8e43951 100644
 --- a/src/ui/window.cpp
