@@ -88,7 +88,7 @@ function novoD(){let w=32,h=32,bg=0,md=0;folha('Desenho novo',d=>{const t=E('div
   t.append(...[8,16,32,48,64,96,128,256].map(n=>{const b=E('button','b',n+' x '+n);b.dataset.n=n;b.onclick=()=>{w=h=n;ve()};return b}));
   iw.oninput=()=>{w=+iw.value||0;[...t.children].forEach(b=>b.setAttribute('aria-pressed',w===h&&+b.dataset.n===w))};ih.oninput=()=>{h=+ih.value||0;[...t.children].forEach(b=>b.setAttribute('aria-pressed',w===h&&+b.dataset.n===w))};
   const lw=E('label','','Largura'),lh=E('label','','Altura');lw.append(iw);lh.append(ih);l.append(lw,lh);
-  const esc1=(ops,at,fn)=>{const g=E('div','gr t3');g.append(...ops.map((o,i)=>{const b=E('button','b',o);b.setAttribute('aria-pressed',i===at);b.onclick=()=>{fn(i);[...g.children].forEach(x=>x.setAttribute('aria-pressed',x===b))};return b}));return g};
+  const esc1=(ops,at,fn)=>{const g=E('div','gr t3 flx');g.append(...ops.map((o,i)=>{const b=E('button','b',o);b.setAttribute('aria-pressed',i===at);b.onclick=()=>{fn(i);[...g.children].forEach(x=>x.setAttribute('aria-pressed',x===b))};return b}));return g};
   const ok=E('button','b bt p','Criar');ok.onclick=async()=>{if(!(w>0&&h>0&&w<=4096&&h<=4096))return dica('Use de 1 a 4096 pixels');fechaFolha(true);const antes=S.docs||0;manda('NewFile',{width:w,height:h,mode:md,bg});if(await espDoc(antes,6000)){D[S.id]={ref:novaRef(),nome:'Sem nome '+(++nDoc),p:'',novo:true};chega()}};
   rol(d,t,E('h3','','Outro tamanho'),l,E('h3','','Fundo'),esc1(['Transparente','Branco','Preto'],0,i=>bg=i),E('h3','','Cores'),esc1(['RGB','Cinza','Paleta'],0,i=>md=i),ok);ve()})}
 /* voltar para o Kothyn sem fechar nada: os desenhos seguem abertos nas abas */

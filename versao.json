@@ -1,14 +1,11 @@
 {
- "codigo": 52,
- "nome": "alpha 52",
- "apk": "apk/Kothyn-52.apk",
- "tamanho": 4092573,
- "sha256": "3444020c9bca817d528f4ac0e7140a8e2e4b60b5a19476591df4ada2102ea02c",
+ "codigo": 53,
+ "nome": "alpha 53",
+ "apk": "apk/Kothyn-53.apk",
+ "tamanho": 4092571,
+ "sha256": "598f81ade43f97e405e825b911d4e3d9087ecaeead8d05c63b0410a83e351a83",
  "novidades": [
-  "Aba Criar com a lista de apps e as tags de cada um",
-  "Página do Korite com capa, versão, aviso de atualização, peso e tempo de uso",
-  "Recentes: segure para visualizar, achar na pasta, remover ou excluir",
-  "Projetos aparecem com a própria capa",
-  "Passagem suave entre o Kothyn e o Korite"
+  "Corrigidas as imagens do Korite que não apareciam",
+  "Passagem para o Korite com a animação dele"
  ]
 }
